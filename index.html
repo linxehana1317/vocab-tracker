@@ -363,7 +363,7 @@
                 </select>
 
                 <div class="search-input-wrap">
-                    <input type="text" id="searchInput" class="search-input" placeholder="搜尋" oninput="searchWord()" onkeydown="if(event.key==='Enter') searchWord()">
+                    <input type="text" id="searchInput" class="search-input" placeholder="搜尋單字、定義、衍生字、字根、片語或例句..." oninput="searchWord()" onkeydown="if(event.key==='Enter') searchWord()">
                     <button type="button" id="clearSearchBtn" class="search-clear" onclick="clearSearch()" aria-label="清除搜尋" title="清除搜尋">×</button>
                 </div>
                 <button onclick="searchWord()">搜尋</button>
@@ -447,11 +447,13 @@
                 </div>
                 <div class="form-group">
                     <label>題數設定</label>
-                    <select id="testCount">
+                    <select id="testCount" onchange="toggleCustomTestCount()">
                         <option value="5">5題</option>
                         <option value="10" selected>10題</option>
                         <option value="20">20題</option>
+                        <option value="custom">自訂</option>
                     </select>
+                    <input type="number" id="customTestCount" min="1" max="500" step="1" placeholder="輸入題數（1–500）" style="display:none; margin-top:8px;">
                 </div>
                 <div class="form-group">
                     <label>範圍來源</label>
@@ -613,6 +615,10 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
     let activeCardData = null;
     let currentChartRange = 'week';
     let currentTestQuestions = [];
+    let currentTestIndex = 0;
+    let currentTestType = 'choice';
+    let currentTestAnswers = [];
+    let currentTestOptions = [];
     let testSessions = {};
     let testHasBeenSubmitted = false;
     let filterRenderToken = 0;
@@ -1623,12 +1629,25 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         document.getElementById('dateRangeGroup').style.display = (source === 'date') ? 'block' : 'none';
     }
 
+    function toggleCustomTestCount() {
+        const isCustom = document.getElementById('testCount').value === 'custom';
+        document.getElementById('customTestCount').style.display = isCustom ? 'block' : 'none';
+    }
+
     function startTest() {
         testHasBeenSubmitted = false;
-        const testType = document.getElementById('testType').value;
-        const count = parseInt(document.getElementById('testCount').value, 10);
+        currentTestType = document.getElementById('testType').value;
+        const countSelect = document.getElementById('testCount').value;
+        const count = countSelect === 'custom'
+            ? Number.parseInt(document.getElementById('customTestCount').value, 10)
+            : Number.parseInt(countSelect, 10);
         const source = document.getElementById('testSource').value;
-        
+
+        if (!Number.isInteger(count) || count < 1 || count > 500) {
+            alert('請輸入 1 到 500 之間的有效題數。');
+            return;
+        }
+
         let pool = [];
         if (source === 'level') {
             const subVal = document.getElementById('subLevelSelect').value;
@@ -1641,112 +1660,190 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         } else {
             const startDate = document.getElementById('testStartDateInput').value.trim();
             const endDate = document.getElementById('testEndDateInput').value.trim();
-
             if (!isValidYYYYMMDD(startDate) || !isValidYYYYMMDD(endDate) || startDate > endDate) {
                 alert('請輸入有效的起訖日期，格式為 YYYYMMDD，且開始日期不可晚於結束日期。');
                 return;
             }
-
-            let collectedWordsMap = {};
+            const collectedWordsMap = {};
             for (const [dateKey, wordsObj] of Object.entries(dayWordsData)) {
-                if (dateKey >= startDate && dateKey <= endDate) {
-                    if (wordsObj && typeof wordsObj === 'object') {
-                        for (const [storedKey, itemData] of Object.entries(wordsObj)) {
-                            const w = decodeWordKey(storedKey);
-                            collectedWordsMap[w] = itemData;
-                        }
+                if (dateKey >= startDate && dateKey <= endDate && wordsObj && typeof wordsObj === 'object') {
+                    for (const [storedKey, itemData] of Object.entries(wordsObj)) {
+                        const w = decodeWordKey(storedKey);
+                        collectedWordsMap[w] = itemData;
                     }
                 }
             }
-
             pool = Object.entries(collectedWordsMap).map(([w, itemData]) => {
-                let found = findVocabularyWord(w);
-                return found || ((typeof itemData === 'object' && itemData !== null) ? { derivatives: [], phrases: [], root: '', ...itemData, word: itemData.word || w } : { word: w, definition: itemData, pos: '', kk: '', derivatives: [], root: '', phrases: [] });
+                const found = findVocabularyWord(w);
+                return found || ((typeof itemData === 'object' && itemData !== null)
+                    ? { derivatives: [], phrases: [], root: '', ...itemData, word: itemData.word || w }
+                    : { word: w, definition: itemData, pos: '', kk: '', derivatives: [], root: '', phrases: [] });
             });
         }
 
-        if (pool.length === 0) {
+        pool = pool.filter(item => item && item.word && item.definition);
+        if (!pool.length) {
             alert('所選範圍無可用單字題庫！');
             return;
         }
-
         pool.sort(() => Math.random() - 0.5);
         currentTestQuestions = pool.slice(0, count);
         if (currentTestQuestions.length < count) {
             alert(`目前範圍只有 ${currentTestQuestions.length} 個可用單字，將以現有題數開始測驗。`);
         }
-
-        const container = document.getElementById('testContainer');
-        container.innerHTML = '';
-        document.getElementById('testCardArea').style.display = 'block';
-
-        currentTestQuestions.forEach((q, idx) => {
-            let html = `<div style="margin-bottom:20px; padding:15px; border:1px solid var(--border); border-radius:8px;">`;
-            html += `<div style="font-weight:600; margin-bottom:10px;">第 ${idx + 1} 題</div>`;
-            
-            if (testType === 'choice') {
-                html += `<div style="font-size:1.1rem; margin-bottom:10px;">英文: <strong>${escapeHtml(q.word)}</strong></div>`;
-                const distractors = [...new Set(currentLevelData
-                    .map(item => String(item?.definition || '').trim())
-                    .filter(def => def && def !== q.definition))];
-                distractors.sort(() => Math.random() - 0.5);
-                let options = [q.definition, ...distractors.slice(0, 3)];
-                options.sort(() => Math.random() - 0.5);
-
-                options.forEach(opt => {
-                    html += `<label style="display:block; margin-bottom:6px; cursor:pointer;"><input type="radio" name="q_${idx}" value="${opt === q.definition ? 'correct' : 'wrong'}"> ${escapeHtml(opt)}</label>`;
-                });
-            } else {
-                html += `<div style="font-size:1.1rem; margin-bottom:10px;">中文定義: <strong>${escapeHtml(q.definition)}</strong></div>`;
-                html += `<input type="text" class="fill-input" data-index="${idx}" data-answer="${escapeHtml(q.word)}" placeholder="請輸入英文拼寫..." style="padding:6px; width:100%; border:1px solid var(--border); border-radius:6px;">`;
-            }
-            html += `</div>`;
-            container.innerHTML += html;
+        currentTestIndex = 0;
+        currentTestAnswers = new Array(currentTestQuestions.length).fill(null);
+        currentTestOptions = currentTestQuestions.map(q => {
+            if (currentTestType !== 'choice') return [];
+            const distractors = [...new Set(currentLevelData
+                .map(item => String(item?.definition || '').trim())
+                .filter(def => def && def !== q.definition))];
+            distractors.sort(() => Math.random() - 0.5);
+            return [q.definition, ...distractors.slice(0, 3)].sort(() => Math.random() - 0.5);
         });
+        document.getElementById('testCardArea').style.display = 'block';
+        renderTestQuestion();
+    }
 
-        container.innerHTML += `<button onclick="submitTest('${testType}')">繳交測驗</button>`;
+    function setTestAnswer(index, answer) {
+        if (testHasBeenSubmitted) return;
+        currentTestAnswers[index] = answer;
+        renderTestQuestion();
+    }
+
+    function selectTestOption(index, optionIndex) {
+        const option = currentTestOptions[index]?.[optionIndex];
+        if (option !== undefined) setTestAnswer(index, option);
+    }
+
+    function updateFillAnswer(index, value) {
+        if (testHasBeenSubmitted) return;
+        currentTestAnswers[index] = value;
+        const status = document.getElementById('testAnswerStatus');
+        if (status) status.textContent = value ? '已填寫' : '尚未作答';
+        const circle = document.getElementById(`testNav_${index}`);
+        if (circle) circle.style.background = value ? 'var(--primary)' : 'var(--card-bg)';
+        if (circle) circle.style.color = value ? '#fff' : 'var(--text)';
+    }
+
+    function goToTestQuestion(index) {
+        if (testHasBeenSubmitted || index < 0 || index >= currentTestQuestions.length) return;
+        currentTestIndex = index;
+        renderTestQuestion();
+    }
+
+    function toggleTestQuestionStar() {
+        const q = currentTestQuestions[currentTestIndex];
+        if (!q) return;
+        const key = getWordKey(q.word);
+        const isStarred = !!getWordMapValue(starredWords, q.word);
+        const nextState = !isStarred;
+        const btn = document.getElementById('testQuestionStar');
+        if (btn) btn.disabled = true;
+        const action = nextState ? starredRef.child(key).set(true) : starredRef.child(key).remove();
+        action.then(() => {
+            if (nextState) starredWords[key] = true;
+            else delete starredWords[key];
+            renderTestQuestion();
+        }).catch(error => {
+            console.error(error);
+            alert('星號標記儲存失敗，請檢查雲端連線或 Firebase 權限。');
+            if (btn) btn.disabled = false;
+        });
+    }
+
+    function renderTestQuestion() {
+        const container = document.getElementById('testContainer');
+        const q = currentTestQuestions[currentTestIndex];
+        if (!q) return;
+        const idx = currentTestIndex;
+        const starred = !!getWordMapValue(starredWords, q.word);
+        const answer = currentTestAnswers[idx];
+        const progress = `${idx + 1} / ${currentTestQuestions.length}`;
+        let answerHtml = '';
+        if (currentTestType === 'choice') {
+            answerHtml = currentTestOptions[idx].map((opt, optionIdx) => `
+                <button type="button" onclick="selectTestOption(${idx}, ${optionIdx})"
+                    style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px 14px;border:1px solid ${answer === opt ? 'var(--primary)' : 'var(--border)'};border-radius:9px;background:${answer === opt ? '#eef2ff' : 'var(--card-bg)'};color:var(--text);cursor:pointer;">
+                    ${String.fromCharCode(65 + optionIdx)}. ${escapeHtml(opt)} ${answer === opt ? '✓' : ''}
+                </button>`).join('');
+        } else {
+            answerHtml = `<input type="text" value="${escapeHtml(answer || '')}" oninput="updateFillAnswer(${idx}, this.value)" placeholder="請輸入英文拼寫..." autocomplete="off" style="padding:12px;width:100%;border:1px solid var(--border);border-radius:8px;font-size:1rem;">
+                <div id="testAnswerStatus" style="font-size:12px;color:var(--muted);margin-top:6px;">${answer ? '已填寫' : '尚未作答'}</div>`;
+        }
+        const navHtml = currentTestQuestions.map((_, i) => {
+            const answered = currentTestAnswers[i] !== null && String(currentTestAnswers[i]).trim() !== '';
+            const active = i === idx;
+            return `<button type="button" id="testNav_${i}" onclick="goToTestQuestion(${i})" aria-label="第 ${i + 1} 題" style="width:36px;height:36px;border-radius:50%;border:2px solid ${active ? 'var(--primary)' : 'var(--border)'};background:${answered ? 'var(--primary)' : 'var(--card-bg)'};color:${answered ? '#fff' : 'var(--text)'};font-weight:700;cursor:pointer;${active ? 'box-shadow:0 0 0 3px #c7d2fe;' : ''}">${i + 1}</button>`;
+        }).join('');
+
+        container.innerHTML = `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px;">
+                <div style="font-weight:700;color:var(--muted);">第 ${progress} 題</div>
+                <button id="testQuestionStar" type="button" onclick="toggleTestQuestionStar()" title="${starred ? '取消標記' : '標記單字'}" style="background:${starred ? '#fef9c3' : 'transparent'};border:1px solid var(--border);border-radius:20px;padding:7px 12px;font-size:1.15rem;cursor:pointer;">${starred ? '⭐ 已標記' : '☆ 標記單字'}</button>
+            </div>
+            <div style="height:7px;background:var(--border);border-radius:9px;overflow:hidden;margin-bottom:22px;"><div style="height:100%;width:${((idx + 1) / currentTestQuestions.length) * 100}%;background:var(--primary);transition:width .2s;"></div></div>
+            <div style="border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:18px;">
+                <div style="font-size:1.35rem;font-weight:700;margin-bottom:18px;">${currentTestType === 'choice' ? `英文：${escapeHtml(q.word)}` : `中文定義：${escapeHtml(q.definition)}`}</div>
+                ${answerHtml}
+            </div>
+            <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:18px;">
+                <button type="button" class="btn-secondary" onclick="goToTestQuestion(${idx - 1})" ${idx === 0 ? 'disabled' : ''}>上一題</button>
+                ${idx < currentTestQuestions.length - 1
+                    ? `<button type="button" onclick="goToTestQuestion(${idx + 1})">下一題</button>`
+                    : `<button type="button" onclick="submitTest(currentTestType)">繳交測驗</button>`}
+            </div>
+            <div style="font-weight:700;margin-bottom:10px;">題目索引（可直接點選）</div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">${navHtml}</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:10px;">已作答 ${currentTestAnswers.filter(a => a !== null && String(a).trim() !== '').length} / ${currentTestQuestions.length} 題</div>
+        `;
     }
 
     function submitTest(type) {
         if (testHasBeenSubmitted) return;
+        const unanswered = currentTestAnswers.filter(a => a === null || String(a).trim() === '').length;
+        if (unanswered > 0 && !confirm(`還有 ${unanswered} 題尚未作答，確定要繳交嗎？`)) return;
         testHasBeenSubmitted = true;
         let score = 0;
+        let newlyMasteredCount = 0;
+        let newlyWrongCount = 0;
+        const newlyMasteredWords = [];
+        const newlyWrongWords = [];
         const updates = {};
         const sessionWrongWords = {};
         let resultsHtml = '';
 
         currentTestQuestions.forEach((q, i) => {
-            let isCorrect = false;
-            let userAnsDisplay = '';
+            const userAnswer = currentTestAnswers[i];
+            const userAnsDisplay = userAnswer === null || String(userAnswer).trim() === '' ? '未作答' : String(userAnswer).trim();
             const correctAnsDisplay = type === 'choice' ? q.definition : q.word;
-
-            if (type === 'choice') {
-                const selected = document.querySelector(`input[name="q_${i}"]:checked`);
-                userAnsDisplay = selected ? selected.parentNode.textContent.trim() : '未作答';
-                isCorrect = !!selected && selected.value === 'correct';
-            } else {
-                const input = document.querySelector(`input[data-index="${i}"]`);
-                userAnsDisplay = input ? input.value.trim() : '';
-                isCorrect = userAnsDisplay.toLowerCase() === String(q.word || '').toLowerCase();
-            }
-
+            const isCorrect = type === 'choice'
+                ? userAnswer === q.definition
+                : String(userAnswer || '').trim().toLowerCase() === String(q.word || '').trim().toLowerCase();
             const wordKey = getWordKey(q.word);
             if (isCorrect) {
                 score++;
                 const curStats = Number(getWordMapValue(testStats, q.word)) || 0;
-                updates[`testStats/${wordKey}`] = curStats + 1;
+                const nextStats = curStats + 1;
+                updates[`testStats/${wordKey}`] = nextStats;
+                if (curStats < 4 && nextStats >= 4) {
+                    newlyMasteredCount++;
+                    newlyMasteredWords.push(q.word);
+                }
             } else {
                 updates[`wrongWords/${wordKey}`] = true;
                 sessionWrongWords[wordKey] = { word: q.word, definition: q.definition || '' };
+                if (!getWordMapValue(wrongWords, q.word)) {
+                    newlyWrongCount++;
+                    newlyWrongWords.push(q.word);
+                }
             }
-
             resultsHtml += `
                 <div style="padding:12px 16px;margin-bottom:12px;border-radius:8px;border:1px solid var(--border);background:${isCorrect ? '#f0fdf4' : '#fef2f2'};border-color:${isCorrect ? '#bbf7d0' : '#fecaca'};">
                     <div style="font-weight:700;margin-bottom:4px;">第 ${i + 1} 題：${escapeHtml(type === 'choice' ? q.word : q.definition)} ${isCorrect ? '✅' : '❌'}</div>
-                    <div style="font-size:14px;color:var(--muted);">你的回答：<span style="color:${isCorrect ? '#166534' : '#991b1b'};font-weight:600;">${escapeHtml(userAnsDisplay || '無')}</span></div>
+                    <div style="font-size:14px;color:var(--muted);">你的回答：<span style="font-weight:600;">${escapeHtml(userAnsDisplay)}</span></div>
                     ${!isCorrect ? `<div style="font-size:14px;color:#166534;margin-top:2px;font-weight:600;">正確答案：${escapeHtml(correctAnsDisplay)}</div>` : ''}
-                </div>
-            `;
+                </div>`;
         });
 
         const now = new Date();
@@ -1756,16 +1853,22 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
             ? (LEVELS.find(level => level.fileName === currentFileName)?.title || '目前等級')
             : `${document.getElementById('testStartDateInput').value}–${document.getElementById('testEndDateInput').value}`;
         updates[`testSessions/${sessionRef.key}`] = {
-            date: sessionDate,
-            timestamp: now.getTime(),
-            type,
+            date: sessionDate, timestamp: now.getTime(), type,
             questionCount: currentTestQuestions.length,
             wrongCount: Object.keys(sessionWrongWords).length,
-            source: sourceLabel,
-            wrongWords: sessionWrongWords
+            source: sourceLabel, wrongWords: sessionWrongWords
         };
-
         db.ref().update(updates).then(() => {
+            currentTestQuestions.forEach((q, i) => {
+                const ans = currentTestAnswers[i];
+                const correct = type === 'choice' ? ans === q.definition : String(ans || '').trim().toLowerCase() === String(q.word || '').trim().toLowerCase();
+                if (correct) {
+                    const key = getWordKey(q.word);
+                    testStats[key] = (Number(getWordMapValue(testStats, q.word)) || 0) + 1;
+                } else {
+                    wrongWords[getWordKey(q.word)] = true;
+                }
+            });
             setSyncStatus('測驗紀錄已同步');
         }).catch(error => {
             console.error(error);
@@ -1773,12 +1876,17 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
             alert('測驗結果已顯示，但雲端測驗紀錄儲存失敗。請檢查 Firebase 權限。');
         });
 
-        const finalScoreHtml = `<div style="font-size:1.2rem;font-weight:bold;margin-bottom:20px;">總得分：${score} / ${currentTestQuestions.length}</div>`;
+        const listWords = words => words.length ? words.map(escapeHtml).join('、') : '無';
+        const summaryHtml = `
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0 20px;">
+                <div style="padding:14px;border-radius:10px;background:#eef2ff;"><div style="font-size:13px;color:var(--muted);">總得分</div><div style="font-size:1.5rem;font-weight:800;">${score} / ${currentTestQuestions.length}</div></div>
+                <div style="padding:14px;border-radius:10px;background:#f0fdf4;"><div style="font-size:13px;color:var(--muted);">新增精熟</div><div style="font-size:1.5rem;font-weight:800;">${newlyMasteredCount} 個</div><div style="font-size:12px;margin-top:4px;">${listWords(newlyMasteredWords)}</div></div>
+                <div style="padding:14px;border-radius:10px;background:#fef2f2;"><div style="font-size:13px;color:var(--muted);">新增錯誤</div><div style="font-size:1.5rem;font-weight:800;">${newlyWrongCount} 個</div><div style="font-size:12px;margin-top:4px;">${listWords(newlyWrongWords)}</div></div>
+            </div>`;
         const container = document.getElementById('testContainer');
-        container.innerHTML = `<h2 style="color:var(--primary);margin-bottom:16px;">測驗結果與詳解</h2>` + finalScoreHtml + resultsHtml + `<button onclick="startTest()" style="margin-top:16px;">再考一次</button>`;
-        if (score === currentTestQuestions.length) confetti({ particleCount: 150, spread: 80, origin: { y: 0.6 } });
+        container.innerHTML = `<h2 style="color:var(--primary);margin-bottom:8px;">測驗結果與詳解</h2>${summaryHtml}${resultsHtml}<button onclick="startTest()" style="margin-top:16px;">再考一次</button>`;
+        if (score === currentTestQuestions.length && typeof confetti === 'function') confetti({ particleCount: 150, spread: 80, origin: { y: 0.6 } });
     }
-
 
 
     window.onload = init;
