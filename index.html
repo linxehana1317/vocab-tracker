@@ -1780,7 +1780,7 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         container.innerHTML = `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px;">
                 <div style="font-weight:700;color:var(--muted);">第 ${progress} 題</div>
-                <button id="testQuestionStar" type="button" onclick="toggleTestQuestionStar()" title="${starred ? '取消標記' : '標記單字'}" style="background:${starred ? '#fef9c3' : 'transparent'};border:1px solid var(--border);border-radius:20px;padding:7px 12px;font-size:1.15rem;cursor:pointer;">${starred ? '⭐ 已標記' : '☆ 標記單字'}</button>
+                <button id="testQuestionStar" type="button" onclick="toggleTestQuestionStar()" title="${starred ? '取消標記單字' : '點擊標記單字'}" aria-label="${starred ? '取消標記單字' : '標記單字'}" aria-pressed="${starred}" style="background:none;border:none;font-size:1.8rem;cursor:pointer;padding:0;line-height:1;opacity:${starred ? '1' : '0.3'};">⭐</button>
             </div>
             <div style="height:7px;background:var(--border);border-radius:9px;overflow:hidden;margin-bottom:22px;"><div style="height:100%;width:${((idx + 1) / currentTestQuestions.length) * 100}%;background:var(--primary);transition:width .2s;"></div></div>
             <div style="border:1px solid var(--border);border-radius:12px;padding:20px;margin-bottom:18px;">
@@ -1798,6 +1798,28 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
             <div style="font-size:12px;color:var(--muted);margin-top:10px;">已作答 ${currentTestAnswers.filter(a => a !== null && String(a).trim() !== '').length} / ${currentTestQuestions.length} 題</div>
         `;
     }
+
+    // 測驗作答中按 Enter：送出目前這一題並前往下一題；最後一題才正式繳交測驗。
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (testHasBeenSubmitted || !currentTestQuestions.length) return;
+        const testArea = document.getElementById('testCardArea');
+        if (!testArea || testArea.style.display === 'none') return;
+        if (event.target && event.target.closest && (event.target.closest('textarea') || event.target.closest('button'))) return;
+
+        event.preventDefault();
+        const currentAnswer = currentTestAnswers[currentTestIndex];
+        if (currentAnswer === null || String(currentAnswer).trim() === '') {
+            alert('請先選擇或輸入這一題的答案，再按 Enter 前往下一題。');
+            return;
+        }
+
+        if (currentTestIndex < currentTestQuestions.length - 1) {
+            goToTestQuestion(currentTestIndex + 1);
+        } else {
+            submitTest(currentTestType);
+        }
+    });
 
     function submitTest(type) {
         if (testHasBeenSubmitted) return;
