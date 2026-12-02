@@ -1676,7 +1676,7 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
             }
         } else if (currentChartRange === 'month') {
             // 月圖完全跟隨右側日曆所選的年月，不再固定顯示系統當月。
-            caption.textContent = `${year} 年 ${month} 月（與日曆月份同步）`;
+            caption.textContent = `${year} 年 ${month} 月`;
             for (let day = 1; day <= daysInMonth; day++) {
                 const dateKey = getChartDateKey(year, monthIndex, day);
                 labels.push(`${day} 日`);
@@ -1685,7 +1685,7 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
             }
         } else if (currentChartRange === 'year') {
             // 年圖也跟隨日曆目前顯示的年份，跨年時不會混入另一年的月份資料。
-            caption.textContent = `${year} 年（依日曆目前年份統計）`;
+            caption.textContent = `${year} 年`;
             labels = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
             dataVals = new Array(12).fill(0);
             const selectedYear = String(year);
