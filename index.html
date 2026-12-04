@@ -314,43 +314,87 @@
             color: var(--primary);
         }
 
-        .chart-week-nav {
-            display: none;
+        .chart-header-controls {
+            display: flex;
             align-items: center;
+            justify-content: flex-end;
+            flex-wrap: wrap;
             gap: 7px;
-            margin-left: 4px;
-            white-space: nowrap;
-        }
-        .chart-week-nav button {
-            width: 30px;
-            height: 30px;
-            padding: 0;
-            border-radius: 50%;
-            font-size: 20px;
-            line-height: 1;
-        }
-        .chart-week-nav button:disabled {
-            opacity: 0.35;
-            cursor: not-allowed;
         }
         .chart-week-label {
-            min-width: 58px;
+            display: none;
+            min-width: 30px;
             text-align: center;
+            color: var(--muted);
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+        .chart-period-caption {
+            min-height: 0;
+            margin: 0 3px 0 0;
             color: var(--muted);
             font-size: 12px;
             font-weight: 600;
+            text-align: right;
+            white-space: nowrap;
         }
-        .chart-period-caption {
-            min-height: 18px;
-            margin: -6px 0 10px;
-            color: var(--muted);
-            font-size: 12px;
-            text-align: center;
+        .chart-plot-wrap {
+            position: relative;
+            width: 100%;
         }
+        .chart-edge-zone {
+            position: absolute;
+            z-index: 3;
+            top: 0;
+            bottom: 0;
+            width: 58px;
+            display: flex;
+            align-items: center;
+            padding: 0 8px;
+            cursor: pointer;
+        }
+        .chart-edge-left {
+            left: 0;
+            justify-content: flex-start;
+        }
+        .chart-edge-right {
+            right: 0;
+            justify-content: flex-end;
+        }
+        .chart-edge-button {
+            width: 36px;
+            height: 36px;
+            padding: 0;
+            border-radius: 50%;
+            font-size: 25px;
+            line-height: 1;
+            background: rgba(79, 70, 229, 0.94);
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.16s ease, transform 0.16s ease;
+        }
+        .chart-edge-left .chart-edge-button { transform: translateX(-5px); }
+        .chart-edge-right .chart-edge-button { transform: translateX(5px); }
+        .chart-edge-zone:hover .chart-edge-button,
+        .chart-edge-zone:focus-within .chart-edge-button {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateX(0);
+        }
+        .chart-edge-zone:hover .chart-edge-button:disabled,
+        .chart-edge-zone:focus-within .chart-edge-button:disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+        }
+        .chart-plot-wrap:not(.is-week) .chart-edge-zone { display: none; }
         @media (max-width: 560px) {
-            .chart-week-nav { gap: 4px; margin-left: 0; }
-            .chart-week-nav button { width: 27px; height: 27px; }
-            .chart-week-label { min-width: 54px; font-size: 11px; }
+            .chart-header-controls { gap: 5px; }
+            .chart-period-caption { font-size: 11px; }
+            .chart-week-label { min-width: 26px; font-size: 11px; }
+            .chart-edge-zone { width: 48px; padding: 0 5px; }
+            .chart-edge-button { width: 30px; height: 30px; font-size: 22px; }
         }
     </style>
 </head>
@@ -445,21 +489,25 @@
                 </div>
 
                 <div class="card" style="margin-bottom:0;">
-                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
                         <h2 style="margin:0;">學習趨勢分析</h2>
-                        <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+                        <div class="chart-header-controls">
+                            <span id="chartPeriodCaption" class="chart-period-caption">2026年12月</span>
+                            <span id="chartWeekLabel" class="chart-week-label">(1)</span>
                             <button id="btn-week" onclick="switchChartRange('week')">週</button>
                             <button id="btn-month" class="btn-secondary" onclick="switchChartRange('month')">月</button>
                             <button id="btn-year" class="btn-secondary" onclick="switchChartRange('year')">年</button>
-                            <div id="chartWeekNav" class="chart-week-nav" aria-label="切換月份內的週次">
-                                <button id="chartWeekPrev" type="button" class="btn-secondary" onclick="changeChartWeek(-1)" aria-label="上一週" title="上一週">‹</button>
-                                <span id="chartWeekLabel" class="chart-week-label">第 1 / 5 週</span>
-                                <button id="chartWeekNext" type="button" class="btn-secondary" onclick="changeChartWeek(1)" aria-label="下一週" title="下一週">›</button>
-                            </div>
                         </div>
                     </div>
-                    <div id="chartPeriodCaption" class="chart-period-caption"></div>
-                    <canvas id="trendChart" height="110"></canvas>
+                    <div id="chartPlotWrap" class="chart-plot-wrap">
+                        <div class="chart-edge-zone chart-edge-left" aria-label="上一週">
+                            <button id="chartWeekPrev" type="button" class="chart-edge-button" onclick="changeChartWeek(-1)" aria-label="上一週" title="上一週">‹</button>
+                        </div>
+                        <canvas id="trendChart" height="110"></canvas>
+                        <div class="chart-edge-zone chart-edge-right" aria-label="下一週">
+                            <button id="chartWeekNext" type="button" class="chart-edge-button" onclick="changeChartWeek(1)" aria-label="下一週" title="下一週">›</button>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -1648,14 +1696,18 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         const month = monthIndex + 1;
         const daysInMonth = getDaysInSelectedChartMonth();
         const weekCount = Math.ceil(daysInMonth / 7); // 每月最多 5 段
-        const weekNav = document.getElementById('chartWeekNav');
         const weekLabel = document.getElementById('chartWeekLabel');
         const prevButton = document.getElementById('chartWeekPrev');
         const nextButton = document.getElementById('chartWeekNext');
-        const caption = document.getElementById('chartPeriodCaption');
+        const periodCaption = document.getElementById('chartPeriodCaption');
+        const chartPlotWrap = document.getElementById('chartPlotWrap');
 
         currentChartWeekIndex = Math.max(0, Math.min(weekCount - 1, currentChartWeekIndex));
-        weekNav.style.display = currentChartRange === 'week' ? 'flex' : 'none';
+        chartPlotWrap.classList.toggle('is-week', currentChartRange === 'week');
+        weekLabel.style.display = currentChartRange === 'week' ? 'inline' : 'none';
+        periodCaption.textContent = currentChartRange === 'year'
+            ? `${year}年`
+            : `${year}年${month}月`;
 
         let labels = [];
         let dataVals = [];
@@ -1663,10 +1715,9 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         if (currentChartRange === 'week') {
             const startDay = currentChartWeekIndex * 7 + 1;
             const endDay = Math.min(startDay + 6, daysInMonth);
-            weekLabel.textContent = `第 ${currentChartWeekIndex + 1} / ${weekCount} 週`;
+            weekLabel.textContent = `(${currentChartWeekIndex + 1})`;
             prevButton.disabled = currentChartWeekIndex === 0;
             nextButton.disabled = currentChartWeekIndex >= weekCount - 1;
-            caption.textContent = `${year} 年 ${month} 月・第 ${currentChartWeekIndex + 1} 週（${startDay}–${endDay} 日）`;
 
             for (let day = startDay; day <= endDay; day++) {
                 const dateKey = getChartDateKey(year, monthIndex, day);
@@ -1676,7 +1727,6 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
             }
         } else if (currentChartRange === 'month') {
             // 月圖完全跟隨右側日曆所選的年月，不再固定顯示系統當月。
-            caption.textContent = `${year} 年 ${month} 月`;
             for (let day = 1; day <= daysInMonth; day++) {
                 const dateKey = getChartDateKey(year, monthIndex, day);
                 labels.push(`${day} 日`);
@@ -1685,7 +1735,6 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
             }
         } else if (currentChartRange === 'year') {
             // 年圖也跟隨日曆目前顯示的年份，跨年時不會混入另一年的月份資料。
-            caption.textContent = `${year} 年`;
             labels = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
             dataVals = new Array(12).fill(0);
             const selectedYear = String(year);
