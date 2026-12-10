@@ -156,6 +156,11 @@
         }
         .daily-words-count:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(79,70,229,.12); }
         .daily-words-hint { color: var(--muted); font-size: 12px; }
+        .daily-progress-wrap { display:flex; align-items:center; gap:10px; flex-basis:100%; margin-top:2px; }
+        .daily-progress-label { color:var(--text); font-size:12px; font-weight:700; white-space:nowrap; }
+        .daily-progress-track { flex:1; min-width:80px; height:9px; overflow:hidden; border-radius:999px; background:#e2e8f0; }
+        .daily-progress-fill { width:0%; height:100%; border-radius:999px; background:linear-gradient(90deg,#4f46e5,#22c55e); transition:width .25s ease; }
+        .daily-progress-count { color:var(--muted); font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums; }
         @media (max-width: 560px) {
             .daily-words-toolbar { gap: 8px; padding: 10px; }
             .daily-words-hint { flex-basis: 100%; }
@@ -496,6 +501,11 @@
                 aria-label="每日單字抽選數量" onkeydown="if(event.key==='Enter'){event.preventDefault();drawDailyWords();}">
             <button type="button" onclick="drawDailyWords()">更新數量</button>
             <span id="dailyWordsHint" class="daily-words-hint">每日清單依日期固定；增加數量時補抽新單字，減少時保留前面的單字。</span>
+            <div class="daily-progress-wrap" aria-label="每日單字背誦進度">
+                <span class="daily-progress-label">今日進度</span>
+                <div class="daily-progress-track"><div id="dailyProgressFill" class="daily-progress-fill"></div></div>
+                <span id="dailyProgressCount" class="daily-progress-count">0 / 0（0%）</span>
+            </div>
         </div>
 
         <div id="wrongFilterControls" class="wrong-filter-controls">
@@ -1198,12 +1208,23 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         }
     }
 
+    function updateDailyWordProgress() {
+        const total = Array.isArray(currentDailyWords) ? currentDailyWords.length : 0;
+        const completed = (currentDailyWords || []).filter(item => getWordMapValue(studiedWords, item.word) === true).length;
+        const percent = total ? Math.round(completed / total * 100) : 0;
+        const fill = document.getElementById('dailyProgressFill');
+        const count = document.getElementById('dailyProgressCount');
+        if (fill) fill.style.width = `${percent}%`;
+        if (count) count.textContent = `${completed} / ${total}（${percent}%）`;
+    }
+
     function renderDailyWordCards(dataList) {
         const grid = document.getElementById('flashcardGrid');
         grid.classList.add('is-grouped');
         grid.innerHTML = '';
         if (!Array.isArray(dataList) || dataList.length === 0) {
             grid.textContent = '目前沒有符合條件的單字。可以先新增單字，或標記已背誦的單字後再重新抽選。';
+            updateDailyWordProgress();
             return;
         }
 
@@ -1222,6 +1243,7 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
             section.append(heading, resultGrid);
             grid.appendChild(section);
         });
+        updateDailyWordProgress();
     }
 
     function isCrossLevelFilterActive() {
@@ -1611,6 +1633,9 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         updates[`studiedWords/${key}`] = (!existsOnTargetDate || existsOnAnotherDate) ? true : null;
 
         db.ref().update(updates).then(() => {
+            if (!existsOnTargetDate || existsOnAnotherDate) studiedWords[key] = true;
+            else { delete studiedWords[key]; delete studiedWords[word]; }
+            updateDailyWordProgress();
             closeCardModal();
             if (document.getElementById('dayDetailModal').style.display === 'flex') showDayDetails(targetDate);
         }).catch(err => {
@@ -1731,6 +1756,7 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
                 const wasReady = studiedWordsReady && starredWordsReady;
                 studiedWords = snap.val() || {};
                 studiedWordsReady = true;
+                if (isDailyWordsView) updateDailyWordProgress();
                 if (!wasReady && studiedWordsReady && starredWordsReady && isDailyWordsView) drawDailyWords(false);
                 else filterSubLevel();
             }, error => { console.error(error); setSyncStatus('背誦紀錄同步失敗', true); });
