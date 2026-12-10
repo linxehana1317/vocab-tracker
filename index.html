@@ -494,8 +494,8 @@
             <label for="dailyWordsCount">每日抽選數量</label>
             <input id="dailyWordsCount" class="daily-words-count" type="number" min="1" max="500" step="1" value="10"
                 aria-label="每日單字抽選數量" onkeydown="if(event.key==='Enter'){event.preventDefault();drawDailyWords();}">
-            <button type="button" onclick="drawDailyWords()">重新抽選</button>
-            <span id="dailyWordsHint" class="daily-words-hint">點進每日單字後會自動抽選 10 個單字。</span>
+            <button type="button" onclick="drawDailyWords()">更新數量</button>
+            <span id="dailyWordsHint" class="daily-words-hint">每日清單依日期固定；增加數量時補抽新單字，減少時保留前面的單字。</span>
         </div>
 
         <div id="wrongFilterControls" class="wrong-filter-controls">
@@ -756,6 +756,8 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
     let dailyWordCount = 10;
     let dailyEligibleCount = 0;
     let dailyDrawToken = 0;
+    const DAILY_WORDS_STORAGE_KEY = 'vocabAppDailyWordsByDate_v1';
+    let dailyWordsByDate = loadDailyWordsByDate();
     let studiedWordsReady = false;
     let starredWordsReady = false;
     let currentChartRange = 'week';
@@ -1003,6 +1005,58 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         fetchLevelData(fileName);
     }
 
+    function loadDailyWordsByDate() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(DAILY_WORDS_STORAGE_KEY) || '{}');
+            return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+        } catch (error) {
+            console.warn('讀取每日單字歷史清單失敗，將建立新清單。', error);
+            return {};
+        }
+    }
+
+    function getDailyWordSet(dateKey) {
+        const record = dailyWordsByDate?.[dateKey];
+        if (Array.isArray(record)) {
+            // 相容早期僅保存陣列的格式。
+            return { requestedCount: record.length || 10, words: record };
+        }
+        if (!record || typeof record !== 'object' || !Array.isArray(record.words)) return null;
+        const requestedCount = Number(record.requestedCount);
+        return {
+            requestedCount: Number.isInteger(requestedCount) && requestedCount >= 1 && requestedCount <= 500
+                ? requestedCount : Math.max(1, record.words.length || 10),
+            words: record.words
+        };
+    }
+
+    function saveDailyWordSet(dateKey, words, requestedCount) {
+        const record = {
+            requestedCount,
+            words: words.map(item => ({
+                word: String(item.word || ''),
+                level: item.__dailyLevel || 'Level 1'
+            })).filter(item => item.word)
+        };
+        dailyWordsByDate[dateKey] = record;
+        try {
+            localStorage.setItem(DAILY_WORDS_STORAGE_KEY, JSON.stringify(dailyWordsByDate));
+            return true;
+        } catch (error) {
+            console.error('保存每日單字清單失敗。', error);
+            return false;
+        }
+    }
+
+    function shuffleDailyCandidates(items) {
+        const shuffled = [...items];
+        for (let i = shuffled.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+        }
+        return shuffled;
+    }
+
     async function openDailyWordsView(element) {
         document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
         if (element) element.classList.add('active');
@@ -1014,16 +1068,21 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         document.getElementById('subLevelSelect').style.display = 'none';
         document.getElementById('searchBox').style.display = 'none';
         document.getElementById('dailyWordsToolbar').style.display = 'flex';
+
+        // 同一天重新進入時，沿用當天清單與當天設定的數量，不重新洗牌。
+        const todaySet = getDailyWordSet(getTodayYYYYMMDD());
+        dailyWordCount = todaySet ? todaySet.requestedCount : 10;
         document.getElementById('dailyWordsCount').value = String(dailyWordCount);
         document.getElementById('wrongFilterControls').style.display = 'none';
         document.getElementById('statusFilterSelect').value = 'all';
         document.getElementById('searchInput').value = '';
         document.getElementById('clearSearchBtn').style.display = 'none';
 
-        await drawDailyWords();
+        await drawDailyWords(false);
     }
 
-    async function drawDailyWords() {
+    // applyCountChange=false 代表只是重新進入／等待同步，只讀取當天清單，不可自動補抽。
+    async function drawDailyWords(applyCountChange = true) {
         const countInput = document.getElementById('dailyWordsCount');
         const rawCount = String(countInput.value ?? '').trim();
         const count = Number(rawCount);
@@ -1032,7 +1091,12 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
             countInput.focus();
             return;
         }
-        dailyWordCount = count;
+        const dateKey = getTodayYYYYMMDD();
+        const existingSet = getDailyWordSet(dateKey);
+        // 重新進入或同步完成時，強制沿用保存的數量；只有使用者手動更新才採用輸入框數量。
+        const targetCount = existingSet && !applyCountChange ? existingSet.requestedCount : count;
+        dailyWordCount = targetCount;
+        countInput.value = String(targetCount);
 
         const drawToken = ++dailyDrawToken;
         isDailyWordsView = true;
@@ -1040,46 +1104,89 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         if (!studiedWordsReady || !starredWordsReady) {
             grid.classList.remove('is-grouped');
             grid.textContent = '正在同步背誦與標記紀錄…';
-            document.getElementById('dailyWordsHint').textContent = '雲端狀態同步完成後，會自動抽選單字。';
+            document.getElementById('dailyWordsHint').textContent = '雲端狀態同步完成後，會載入今天固定的單字清單。';
             return;
         }
         grid.classList.remove('is-grouped');
-        grid.textContent = '正在從六級單字庫隨機挑選…';
-        document.getElementById('dailyWordsHint').textContent = '正在整理符合條件的單字…';
+        grid.textContent = '正在整理每日單字…';
+        document.getElementById('dailyWordsHint').textContent = '正在確認今天的固定清單…';
         document.getElementById('currentLevelTitle').textContent = '每日單字';
 
         try {
             const allData = await Promise.all(LEVELS.map(level => loadLevelData(level.fileName)));
             if (drawToken !== dailyDrawToken || !isDailyWordsView) return;
 
+            const wordsByLevel = new Map();
             const uniqueCandidates = new Map();
             allData.forEach((levelData, levelIndex) => {
                 const levelTitle = LEVELS[levelIndex].title;
+                const perLevel = new Map();
                 levelData.forEach(item => {
                     if (!item || !item.word) return;
                     const normalizedWord = String(item.word).trim().toLocaleLowerCase();
-                    if (!normalizedWord || uniqueCandidates.has(normalizedWord)) return;
-                    const isStudied = getWordMapValue(studiedWords, item.word) === true;
-                    const isStarred = getWordMapValue(starredWords, item.word) === true;
-                    // 抽選未背誦單字，以及「已背誦但仍有星號標記」的單字。
-                    if (!isStudied || isStarred) {
-                        uniqueCandidates.set(normalizedWord, { ...item, __dailyLevel: levelTitle });
+                    if (!normalizedWord) return;
+                    const taggedItem = { ...item, __dailyLevel: levelTitle };
+                    if (!perLevel.has(normalizedWord)) perLevel.set(normalizedWord, taggedItem);
+                    if (!uniqueCandidates.has(normalizedWord)) {
+                        const isStudied = getWordMapValue(studiedWords, item.word) === true;
+                        const isStarred = getWordMapValue(starredWords, item.word) === true;
+                        // 未背誦單字，以及已背誦但仍有星號標記的單字可加入清單。
+                        if (!isStudied || isStarred) uniqueCandidates.set(normalizedWord, taggedItem);
                     }
                 });
+                wordsByLevel.set(levelTitle, perLevel);
             });
 
-            const candidates = Array.from(uniqueCandidates.values());
-            for (let i = candidates.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
+            const availableWords = Array.from(uniqueCandidates.values());
+            const selected = [];
+            const selectedKeys = new Set();
+
+            // 先還原當天已保存的單字；即使今天背過或取消星號，也不會從當天清單消失。
+            if (existingSet) {
+                existingSet.words.forEach(entry => {
+                    const word = typeof entry === 'string' ? entry : entry?.word;
+                    if (!word) return;
+                    const normalizedWord = String(word).trim().toLocaleLowerCase();
+                    if (!normalizedWord || selectedKeys.has(normalizedWord)) return;
+                    const savedLevel = typeof entry === 'object' && entry ? entry.level : '';
+                    const savedItem = (savedLevel && wordsByLevel.get(savedLevel)?.get(normalizedWord))
+                        || Array.from(wordsByLevel.values()).map(map => map.get(normalizedWord)).find(Boolean);
+                    // 即使單字已從 JSON 移除，仍保留已保存的單字名稱，避免重新進入時清單改變。
+                    selected.push(savedItem || {
+                        word: String(word), pos: '', kk: '', definition: '', derivatives: [], root: '', phrases: [],
+                        __dailyLevel: LEVELS.some(level => level.title === savedLevel) ? savedLevel : 'Level 1'
+                    });
+                    selectedKeys.add(normalizedWord);
+                });
             }
 
-            dailyEligibleCount = candidates.length;
-            currentDailyWords = candidates.slice(0, count);
+            // 新日期第一次建立清單，或使用者主動按「更新數量」時，才可調整清單。
+            // 單純重新進入頁面時完全不補抽、不刪減，確保同一天的內容固定。
+            const mayAdjustSelection = !existingSet || applyCountChange;
+            if (mayAdjustSelection) {
+                // 數量減少時只移除清單尾端；數量增加時只從未入選候選補抽，不更換舊單字。
+                if (selected.length > targetCount) selected.length = targetCount;
+                if (selected.length < targetCount) {
+                    const additions = shuffleDailyCandidates(availableWords.filter(item => {
+                        const key = String(item.word).trim().toLocaleLowerCase();
+                        return !selectedKeys.has(key);
+                    }));
+                    for (const item of additions) {
+                        if (selected.length >= targetCount) break;
+                        selected.push(item);
+                        selectedKeys.add(String(item.word).trim().toLocaleLowerCase());
+                    }
+                }
+            }
+
+            dailyEligibleCount = availableWords.length;
+            currentDailyWords = selected;
+            const savedSuccessfully = saveDailyWordSet(dateKey, currentDailyWords, targetCount);
             document.getElementById('currentLevelTitle').textContent = `每日單字（${currentDailyWords.length}）`;
-            const shortageText = dailyEligibleCount < count ? '；符合條件的單字不足，已全部顯示' : '';
+            const shortageText = currentDailyWords.length < targetCount ? '；符合條件的單字不足，已顯示目前固定清單' : '';
+            const storageText = savedSuccessfully ? '' : '；提醒：瀏覽器儲存空間不足，重新整理後可能無法保留清單';
             document.getElementById('dailyWordsHint').textContent =
-                `符合條件：${dailyEligibleCount} 個｜本次抽選：${currentDailyWords.length} 個${shortageText}`;
+                `${dateKey.slice(0,4)}/${dateKey.slice(4,6)}/${dateKey.slice(6,8)} 固定清單｜符合條件：${dailyEligibleCount} 個｜目前：${currentDailyWords.length} 個${shortageText}${storageText}`;
 
             renderDailyWordCards(currentDailyWords);
         } catch (error) {
@@ -1624,7 +1731,7 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
                 const wasReady = studiedWordsReady && starredWordsReady;
                 studiedWords = snap.val() || {};
                 studiedWordsReady = true;
-                if (!wasReady && studiedWordsReady && starredWordsReady && isDailyWordsView) drawDailyWords();
+                if (!wasReady && studiedWordsReady && starredWordsReady && isDailyWordsView) drawDailyWords(false);
                 else filterSubLevel();
             }, error => { console.error(error); setSyncStatus('背誦紀錄同步失敗', true); });
 
@@ -1649,7 +1756,7 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
                 starredWords = snap.val() || {};
                 starredWordsReady = true;
                 updateStats();
-                if (!wasReady && studiedWordsReady && starredWordsReady && isDailyWordsView) drawDailyWords();
+                if (!wasReady && studiedWordsReady && starredWordsReady && isDailyWordsView) drawDailyWords(false);
                 else filterSubLevel();
             }, error => { console.error(error); setSyncStatus('標記紀錄同步失敗', true); });
 
