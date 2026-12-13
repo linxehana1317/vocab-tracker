@@ -41,17 +41,53 @@
 
         .sidebar {
             width: 260px;
+            flex: 0 0 260px;
             background: #ffffff;
             border-right: 1px solid var(--border);
             padding: 24px 16px;
             display: flex;
             flex-direction: column;
-            justify-content: space-between;
+            justify-content: flex-start;
             flex-shrink: 0;
+            overflow-x: hidden;
             overflow-y: auto;
+            transition: width .22s ease, flex-basis .22s ease, padding .22s ease;
         }
-        .logo-area { margin-bottom: 20px; }
-        .logo-title { font-size: 1.2rem; font-weight: 700; color: var(--primary); display: flex; align-items: center; gap: 8px; }
+        .sidebar-topbar { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+        .sidebar-toggle {
+            flex: 0 0 34px;
+            width:34px;
+            height:34px;
+            padding:0;
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            border:1px solid transparent;
+            border-radius:8px;
+            background:transparent;
+            color:var(--muted);
+            font-size:23px;
+            line-height:1;
+        }
+        .sidebar-toggle:hover { background:#f1f5f9; color:var(--text); }
+        .brand-mark {
+            display:none;
+            width:30px;
+            height:30px;
+            align-items:center;
+            justify-content:center;
+            flex:0 0 30px;
+            border-radius:9px;
+            background:#eef2ff;
+            color:var(--primary);
+            font-size:15px;
+            font-weight:800;
+        }
+        .sidebar-section-label { font-size:12px; font-weight:600; color:var(--muted); margin-bottom:8px; padding-left:4px; }
+        .nav-icon { display:none; }
+        .nav-label { min-width:0; }
+        .logo-area { margin-bottom: 20px; min-width:0; }
+        .logo-title { font-size: 1.2rem; font-weight: 700; color: var(--primary); display: flex; align-items: center; gap: 8px; min-width:0; }
         .version-badge { font-size: 11px; background: #e0e7ff; color: #4338ca; padding: 2px 8px; border-radius: 10px; font-weight: 600; }
         .sync-status { font-size: 12px; color: #059669; font-weight: 600; margin-top: 4px; display: block; }
         
@@ -186,8 +222,47 @@
         }
         @media (max-width: 560px) {
             .main-content { padding: 16px; }
-            .sidebar { width: 190px; padding: 16px 10px; }
+            .sidebar { width: 190px; flex-basis:190px; padding: 16px 10px; }
             .level-result-grid { grid-template-columns: 1fr; }
+        }
+        .sidebar.is-collapsed {
+            width:76px;
+            flex-basis:76px;
+            padding:20px 8px;
+        }
+        .sidebar.is-collapsed .sidebar-topbar { flex-direction:column; gap:8px; }
+        .sidebar.is-collapsed .logo-area { width:100%; margin-bottom:18px; }
+        .sidebar.is-collapsed .logo-title { justify-content:center; }
+        .sidebar.is-collapsed .brand-mark { display:inline-flex; }
+        .sidebar.is-collapsed .brand-text,
+        .sidebar.is-collapsed .version-badge,
+        .sidebar.is-collapsed .sync-status,
+        .sidebar.is-collapsed .sidebar-section-label,
+        .sidebar.is-collapsed .nav-label { display:none !important; }
+        .sidebar.is-collapsed .nav-group { gap:8px; margin-bottom:18px; }
+        .sidebar.is-collapsed .nav-item {
+            min-height:44px;
+            padding:8px 4px;
+            justify-content:center;
+            border-radius:10px;
+        }
+        .sidebar.is-collapsed .nav-icon {
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            width:28px;
+            height:28px;
+            border-radius:8px;
+            background:#f1f5f9;
+            color:var(--muted);
+            font-size:13px;
+            font-weight:700;
+        }
+        .sidebar.is-collapsed .nav-item.active .nav-icon { background:#e0e7ff; color:var(--primary); }
+        .sidebar.is-collapsed .sidebar-toggle { width:38px; flex-basis:38px; }
+        @media (max-width:560px) {
+            .sidebar.is-collapsed { width:64px; flex-basis:64px; padding:16px 6px; }
+            .sidebar.is-collapsed .nav-item { min-height:42px; }
         }
         .filter-select {
             padding: 8px 12px;
@@ -255,6 +330,17 @@
             display: grid;
             grid-template-columns: 1fr 1fr;
             gap: 24px;
+        }
+        @media (max-width: 1100px) {
+            .dashboard-row {
+                grid-template-columns: minmax(0, 1fr);
+                gap: 18px;
+            }
+            .stat-trend-wrapper,
+            .dashboard-row > .card {
+                width: 100%;
+                min-width: 0;
+            }
         }
         .stat-trend-wrapper {
             display: flex;
@@ -355,15 +441,6 @@
             flex-wrap: wrap;
             gap: 7px;
         }
-        .chart-week-label {
-            display: none;
-            min-width: 30px;
-            text-align: center;
-            color: var(--muted);
-            font-size: 12px;
-            font-weight: 700;
-            white-space: nowrap;
-        }
             .chart-period-caption {
             position: absolute;
             left: 50%;
@@ -380,88 +457,44 @@
             position: relative;
             width: 100%;
         }
-        .chart-edge-zone {
-            position: absolute;
-            z-index: 3;
-            top: 0;
-            bottom: 0;
-            width: 58px;
-            display: flex;
-            align-items: center;
-            padding: 0 8px;
-            cursor: pointer;
-        }
-        .chart-edge-left {
-            left: 0;
-            justify-content: flex-start;
-        }
-        .chart-edge-right {
-            right: 0;
-            justify-content: flex-end;
-        }
-        .chart-edge-button {
-            width: 36px;
-            height: 36px;
-            padding: 0;
-            border-radius: 50%;
-            font-size: 25px;
-            line-height: 1;
-            background: rgba(79, 70, 229, 0.94);
-            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
-            opacity: 0;
-            pointer-events: none;
-            transition: opacity 0.16s ease, transform 0.16s ease;
-        }
-        .chart-edge-left .chart-edge-button { transform: translateX(-5px); }
-        .chart-edge-right .chart-edge-button { transform: translateX(5px); }
-        .chart-edge-zone:hover .chart-edge-button,
-        .chart-edge-zone:focus-within .chart-edge-button {
-            opacity: 1;
-            pointer-events: auto;
-            transform: translateX(0);
-        }
-        .chart-edge-zone:hover .chart-edge-button:disabled,
-        .chart-edge-zone:focus-within .chart-edge-button:disabled {
-            opacity: 0.35;
-            cursor: not-allowed;
-        }
-        .chart-plot-wrap:not(.is-week) .chart-edge-zone { display: none; }
         @media (max-width: 560px) {
             .chart-header-controls { gap: 5px; }
             .chart-period-caption { font-size: 11px; }
-            .chart-week-label { min-width: 26px; font-size: 11px; }
-            .chart-edge-zone { width: 48px; padding: 0 5px; }
-            .chart-edge-button { width: 30px; height: 30px; font-size: 22px; }
         }
     </style>
 </head>
 <body>
 
-<div class="sidebar">
-    <div>
+<div class="sidebar" id="appSidebar">
+    <div class="sidebar-topbar">
         <div class="logo-area">
             <div class="logo-title">
-                單字庫平台
+                <span class="brand-mark" aria-hidden="true">W</span>
+                <span class="brand-text">單字庫平台</span>
                 <span class="version-badge">v26.11.17</span>
             </div>
             <span class="sync-status" id="syncStatus">雲端同步中</span>
         </div>
+        <button type="button" id="sidebarToggle" class="sidebar-toggle" onclick="toggleSidebar()"
+            aria-label="收合側邊欄" aria-expanded="true" title="收合側邊欄">‹</button>
+    </div>
 
-        <div style="font-size:12px; font-weight:600; color:var(--muted); margin-bottom:8px; padding-left:4px;">單字級距分類</div>
-        <div class="nav-group" id="levelNavGroup"></div>
+    <div class="sidebar-section-label">單字級距分類</div>
+    <div class="nav-group" id="levelNavGroup"></div>
 
-        <div style="font-size:12px; font-weight:600; color:var(--muted); margin:16px 0 8px 4px;">個人學習</div>
-        <div class="nav-group">
-            <div class="nav-item" id="dailyWordsNavItem" onclick="openDailyWordsView(this)">每日單字</div>
-        </div>
-
-        <div style="font-size:12px; font-weight:600; color:var(--muted); margin:16px 0 8px 4px;">測驗區塊</div>
-        <div class="nav-group">
-            <div class="nav-item" id="testNavItem" onclick="openTestView(this)">字彙測驗系統</div>
+    <div class="sidebar-section-label" style="margin-top:16px;">個人學習</div>
+    <div class="nav-group">
+        <div class="nav-item" id="dailyWordsNavItem" title="每日單字" onclick="openDailyWordsView(this)">
+            <span class="nav-icon" aria-hidden="true">日</span><span class="nav-label">每日單字</span>
         </div>
     </div>
 
-    <button onclick="openAddWordModal()" style="width:100%;">+ 手動新增單字</button>
+    <div class="sidebar-section-label" style="margin-top:16px;">測驗區塊</div>
+    <div class="nav-group">
+        <div class="nav-item" id="testNavItem" title="字彙測驗系統" onclick="openTestView(this)">
+            <span class="nav-icon" aria-hidden="true">測</span><span class="nav-label">字彙測驗系統</span>
+        </div>
+    </div>
 </div>
 
 <div class="main-content">
@@ -531,7 +564,7 @@
         <div class="dashboard-row">
             <div class="stat-trend-wrapper">
                 <div class="card" style="margin-bottom:0;">
-                    <h2>學習統計與字庫概況</h2>
+                    <h2>學習統計</h2>
                     <div class="stat-grid">
                         <div class="stat-item"><div class="stat-value" id="statToday">0</div><div class="stat-label">今日背誦</div></div>
                         <div class="stat-item"><div class="stat-value" id="statMonth">0</div><div class="stat-label">本月背誦</div></div>
@@ -548,20 +581,12 @@
                         <h2 style="margin:0;">學習趨勢分析</h2>
                         <div class="chart-header-controls">
                             <span id="chartPeriodCaption" class="chart-period-caption">2026年12月</span>
-                            <span id="chartWeekLabel" class="chart-week-label">(1)</span>
-                            <button id="btn-week" onclick="switchChartRange('week')">週</button>
-                            <button id="btn-month" class="btn-secondary" onclick="switchChartRange('month')">月</button>
+                            <button id="btn-month" onclick="switchChartRange('month')">月</button>
                             <button id="btn-year" class="btn-secondary" onclick="switchChartRange('year')">年</button>
                         </div>
                     </div>
                     <div id="chartPlotWrap" class="chart-plot-wrap">
-                        <div class="chart-edge-zone chart-edge-left" aria-label="上一週">
-                            <button id="chartWeekPrev" type="button" class="chart-edge-button" onclick="changeChartWeek(-1)" aria-label="上一週" title="上一週">‹</button>
-                        </div>
                         <canvas id="trendChart" height="110"></canvas>
-                        <div class="chart-edge-zone chart-edge-right" aria-label="下一週">
-                            <button id="chartWeekNext" type="button" class="chart-edge-button" onclick="changeChartWeek(1)" aria-label="下一週" title="下一週">›</button>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -687,47 +712,6 @@
     </div>
 </div>
 
-<!-- 手動新增單字彈窗 -->
-<div class="modal" id="addWordModal">
-    <div class="modal-content">
-        <h3 style="margin-top:0; color:var(--primary);">手動新增單字</h3>
-        <div class="form-group">
-            <label>英文單字 (Word)</label>
-            <input type="text" id="newWord" placeholder="例如: banana">
-        </div>
-        <div class="form-group">
-            <label>詞性 (POS)</label>
-            <input type="text" id="newPos" placeholder="例如: n.">
-        </div>
-        <div class="form-group">
-            <label>發音標示 (KK／近似 IPA)</label>
-            <input type="text" id="newKk" placeholder="例如: /bəˈnænə/">
-        </div>
-        <div class="form-group">
-            <label>中文定義 (Definition)</label>
-            <input type="text" id="newDef" placeholder="例如: 香蕉">
-        </div>
-        <div class="form-group">
-            <label>字根/字源 (Root)</label>
-            <input type="text" id="newRoot" placeholder="例如: 源自西非語言...">
-        </div>
-        <div class="form-group">
-            <label>衍生單字（每行一筆：單字|詞性|意思）</label>
-            <textarea id="newDerivatives" rows="2" placeholder="例如：
-dangerously|adv.|危險地"></textarea>
-        </div>
-        <div class="form-group">
-            <label>常用片語與例句（每行一筆：片語|意思|例句|中文翻譯）</label>
-            <textarea id="newPhrases" rows="3" placeholder="例如：
-in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
-        </div>
-        <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:20px;">
-            <button onclick="closeAddWordModal()" class="btn-secondary">取消</button>
-            <button onclick="saveNewWord()">確認新增</button>
-        </div>
-    </div>
-</div>
-
 <script>
     const firebaseConfig = {
         apiKey: "AIzaSyD37inAxxk88gZzfnl1t3iiU4HnbwhW104",
@@ -770,8 +754,7 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
     let dailyWordsByDate = loadDailyWordsByDate();
     let studiedWordsReady = false;
     let starredWordsReady = false;
-    let currentChartRange = 'week';
-    let currentChartWeekIndex = 0; // 月內週次：每 7 天一段，最多 5 段
+    let currentChartRange = 'month';
     let currentTestQuestions = [];
     let currentTestIndex = 0;
     let currentTestType = 'choice';
@@ -870,10 +853,49 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         LEVELS.forEach((level, index) => {
             const item = document.createElement('div');
             item.className = `nav-item${index === 0 ? ' active' : ''}`;
-            item.textContent = level.title;
+            item.title = level.title;
+            item.setAttribute('aria-label', level.title);
+
+            const icon = document.createElement('span');
+            icon.className = 'nav-icon';
+            icon.setAttribute('aria-hidden', 'true');
+            icon.textContent = String(index + 1);
+
+            const label = document.createElement('span');
+            label.className = 'nav-label';
+            label.textContent = level.title;
+
+            item.append(icon, label);
             item.addEventListener('click', () => switchLevel(level.title, level.fileName, item));
             nav.appendChild(item);
         });
+    }
+
+    function setSidebarCollapsed(collapsed) {
+        const sidebar = document.getElementById('appSidebar');
+        const toggle = document.getElementById('sidebarToggle');
+        if (!sidebar || !toggle) return;
+
+        sidebar.classList.toggle('is-collapsed', Boolean(collapsed));
+        toggle.textContent = collapsed ? '›' : '‹';
+        toggle.title = collapsed ? '展開側邊欄' : '收合側邊欄';
+        toggle.setAttribute('aria-label', toggle.title);
+        toggle.setAttribute('aria-expanded', String(!collapsed));
+
+        try { localStorage.setItem('vocabSidebarCollapsed', collapsed ? '1' : '0'); }
+        catch (error) { console.warn('無法保存側邊欄狀態。', error); }
+    }
+
+    function toggleSidebar() {
+        const sidebar = document.getElementById('appSidebar');
+        setSidebarCollapsed(!sidebar?.classList.contains('is-collapsed'));
+    }
+
+    function initSidebarState() {
+        let collapsed = false;
+        try { collapsed = localStorage.getItem('vocabSidebarCollapsed') === '1'; }
+        catch (error) { console.warn('無法讀取側邊欄狀態。', error); }
+        setSidebarCollapsed(collapsed);
     }
 
     function updateSubLevelOptions() {
@@ -1644,58 +1666,6 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         });
     }
 
-    function openAddWordModal() { document.getElementById('addWordModal').style.display = 'flex'; }
-    function closeAddWordModal() { document.getElementById('addWordModal').style.display = 'none'; }
-
-    function saveNewWord() {
-        const word = document.getElementById('newWord').value.trim();
-        const pos = document.getElementById('newPos').value.trim();
-        const kk = document.getElementById('newKk').value.trim();
-        const definition = document.getElementById('newDef').value.trim();
-        const root = document.getElementById('newRoot').value.trim();
-        const rawDerivatives = document.getElementById('newDerivatives').value.trim();
-        const rawPhrases = document.getElementById('newPhrases').value.trim();
-
-        if (!word || !definition) {
-            alert('請至少填寫單字與中文定義！');
-            return;
-        }
-
-        const derivatives = rawDerivatives ? rawDerivatives.split(/\r?\n/).map(line => {
-            const parts = line.split('|').map(x => x.trim());
-            return parts.length >= 3 && parts[0] ? { word: parts[0], pos: parts[1], meaning: parts.slice(2).join('|') } : null;
-        }).filter(Boolean) : [];
-
-        const phrases = rawPhrases ? rawPhrases.split(/\r?\n/).map(line => {
-            const parts = line.split('|').map(x => x.trim());
-            return parts.length >= 3 && parts[0] ? {
-                phrase: parts[0], meaning: parts[1], sentence: parts[2], translation: parts.slice(3).join('|')
-            } : null;
-        }).filter(Boolean) : [];
-
-        const newObj = { word, pos, kk, definition, root, derivatives, phrases };
-        const customKey = 'custom_' + currentFileName;
-        let localCustom = [];
-        try {
-            const saved = JSON.parse(localStorage.getItem(customKey) || '[]');
-            if (Array.isArray(saved)) localCustom = saved;
-        } catch (_) {}
-
-        const existingIndex = localCustom.findIndex(item => item?.word?.toLowerCase() === word.toLowerCase());
-        if (existingIndex >= 0) localCustom[existingIndex] = mergeVocabularyItem(localCustom[existingIndex], newObj);
-        else localCustom.push(newObj);
-        localStorage.setItem(customKey, JSON.stringify(localCustom));
-
-        const currentIndex = currentLevelData.findIndex(item => item.word.toLowerCase() === word.toLowerCase());
-        if (currentIndex >= 0) currentLevelData[currentIndex] = mergeVocabularyItem(currentLevelData[currentIndex], newObj);
-        else currentLevelData.push(newObj);
-        levelDataCache.set(currentFileName, currentLevelData);
-        updateSubLevelOptions();
-        filterSubLevel();
-        closeAddWordModal();
-        alert(`已成功儲存「${word}」！`);
-    }
-
     function speakCurrentWord() {
         if(activeCardData && 'speechSynthesis' in window) {
             window.speechSynthesis.cancel();
@@ -1733,6 +1703,7 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
     }
 
     async function init() {
+        initSidebarState();
         try {
             await checkAndInitDatabase();
             renderLevelNavigation();
@@ -1838,7 +1809,6 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
     function changeMonth(delta) {
         // 固定使用每月 1 日作為月份錨點，避免 29–31 日 setMonth() 時發生日期溢位。
         currentDate = new Date(currentDate.getFullYear(), currentDate.getMonth() + delta, 1);
-        currentChartWeekIndex = 0;
         renderCalendar();
         updateChart();
     }
@@ -1990,11 +1960,11 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
     }
 
     function switchChartRange(range) {
-        if (!['week', 'month', 'year'].includes(range)) return;
+        if (!['month', 'year'].includes(range)) return;
         currentChartRange = range;
-        ['week', 'month', 'year'].forEach(r => {
+        ['month', 'year'].forEach(r => {
             const btn = document.getElementById(`btn-${r}`);
-            btn.className = (r === range) ? '' : 'btn-secondary';
+            if (btn) btn.className = (r === range) ? '' : 'btn-secondary';
         });
         updateChart();
     }
@@ -2007,13 +1977,6 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         return new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 0).getDate();
     }
 
-    function changeChartWeek(delta) {
-        if (currentChartRange !== 'week') return;
-        const weekCount = Math.ceil(getDaysInSelectedChartMonth() / 7);
-        currentChartWeekIndex = Math.max(0, Math.min(weekCount - 1, currentChartWeekIndex + delta));
-        updateChart();
-    }
-
     function updateChart() {
         if (!chartInstance) return;
 
@@ -2021,16 +1984,8 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         const monthIndex = currentDate.getMonth();
         const month = monthIndex + 1;
         const daysInMonth = getDaysInSelectedChartMonth();
-        const weekCount = Math.ceil(daysInMonth / 7); // 每月最多 5 段
-        const weekLabel = document.getElementById('chartWeekLabel');
-        const prevButton = document.getElementById('chartWeekPrev');
-        const nextButton = document.getElementById('chartWeekNext');
         const periodCaption = document.getElementById('chartPeriodCaption');
-        const chartPlotWrap = document.getElementById('chartPlotWrap');
 
-        currentChartWeekIndex = Math.max(0, Math.min(weekCount - 1, currentChartWeekIndex));
-        chartPlotWrap.classList.toggle('is-week', currentChartRange === 'week');
-        weekLabel.style.display = currentChartRange === 'week' ? 'inline' : 'none';
         periodCaption.textContent = currentChartRange === 'year'
             ? `${year}年`
             : `${year}年${month}月`;
@@ -2038,21 +1993,8 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
         let labels = [];
         let dataVals = [];
 
-        if (currentChartRange === 'week') {
-            const startDay = currentChartWeekIndex * 7 + 1;
-            const endDay = Math.min(startDay + 6, daysInMonth);
-            weekLabel.textContent = `(${currentChartWeekIndex + 1})`;
-            prevButton.disabled = currentChartWeekIndex === 0;
-            nextButton.disabled = currentChartWeekIndex >= weekCount - 1;
-
-            for (let day = startDay; day <= endDay; day++) {
-                const dateKey = getChartDateKey(year, monthIndex, day);
-                labels.push(`${day} 日`);
-                const count = Number(vocabData?.[dateKey]);
-                dataVals.push(Number.isFinite(count) && count > 0 ? count : 0);
-            }
-        } else if (currentChartRange === 'month') {
-            // 月圖完全跟隨右側日曆所選的年月，不再固定顯示系統當月。
+        if (currentChartRange === 'month') {
+            // 月圖完全跟隨右側日曆所選的年月。
             for (let day = 1; day <= daysInMonth; day++) {
                 const dateKey = getChartDateKey(year, monthIndex, day);
                 labels.push(`${day} 日`);
@@ -2060,7 +2002,7 @@ in danger|處於危險中|He is in danger.|他處於危險之中。"></textarea>
                 dataVals.push(Number.isFinite(count) && count > 0 ? count : 0);
             }
         } else if (currentChartRange === 'year') {
-            // 年圖也跟隨日曆目前顯示的年份，跨年時不會混入另一年的月份資料。
+            // 年圖跟隨日曆目前顯示的年份，跨年時不會混入另一年的月份資料。
             labels = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
             dataVals = new Array(12).fill(0);
             const selectedYear = String(year);
