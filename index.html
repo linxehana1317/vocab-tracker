@@ -167,6 +167,59 @@
             font: inherit;
         }
         .wrong-filter-note { color: var(--muted); font-size: 12px; }
+        .selection-toolbar,
+        .starred-sort-controls {
+            display: none;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin: -10px 0 18px;
+            padding: 10px 12px;
+            background: #fff;
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            font-size: 13px;
+        }
+        .selection-toolbar select,
+        .starred-sort-controls select {
+            padding: 7px 10px;
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            background: #fff;
+            color: var(--text);
+            font: inherit;
+        }
+        .selection-count { color: var(--primary); font-weight: 700; white-space: nowrap; }
+        #selectionToggleBtn.is-active { background: var(--primary); color: #fff; }
+        .flashcard-item.selection-mode { cursor: pointer; padding-top: 42px; }
+        .flashcard-item.is-selected {
+            outline: 2px solid var(--primary);
+            outline-offset: -2px;
+            background-color: #eef2ff;
+        }
+        .flashcard-select-indicator {
+            position: absolute;
+            top: 10px;
+            right: 12px;
+            width: 22px;
+            height: 22px;
+            border: 1.5px solid #94a3b8;
+            border-radius: 6px;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            color: #fff;
+            background: #fff;
+            font-size: 14px;
+            font-weight: 800;
+            line-height: 1;
+        }
+        .flashcard-item.selection-mode .flashcard-select-indicator { display: flex; }
+        .flashcard-item.is-selected .flashcard-select-indicator {
+            border-color: var(--primary);
+            background: var(--primary);
+        }
+        .starred-sort-note { color: var(--muted); font-size: 12px; }
         .daily-words-toolbar {
             display: none;
             align-items: center;
@@ -525,7 +578,34 @@
                     <button type="button" id="clearSearchBtn" class="search-clear" onclick="clearSearch()" aria-label="清除搜尋" title="清除搜尋">×</button>
                 </div>
                 <button onclick="searchWord()">搜尋</button>
+                <button type="button" id="selectionToggleBtn" class="btn-secondary" onclick="toggleSelectionMode()">選擇</button>
             </div>
+        </div>
+
+        <div id="selectionToolbar" class="selection-toolbar">
+            <span id="selectionCount" class="selection-count">已選取 0 個單字</span>
+            <button type="button" class="btn-secondary" onclick="selectAllVisibleWords()">全選目前顯示</button>
+            <button type="button" class="btn-secondary" onclick="clearSelectedWords()">清除選取</button>
+            <select id="batchStatusSelect" aria-label="批次修改狀態">
+                <option value="wrong">錯誤標記</option>
+                <option value="starred">星號標記</option>
+                <option value="mastered">精熟狀態</option>
+            </select>
+            <select id="batchActionSelect" aria-label="批次操作">
+                <option value="add">加入</option>
+                <option value="remove">移除</option>
+            </select>
+            <button type="button" onclick="applyBatchStatus()">套用</button>
+            <button type="button" class="btn-secondary" onclick="toggleSelectionMode(false)">完成</button>
+        </div>
+
+        <div id="starredSortControls" class="starred-sort-controls">
+            <strong>標記單字排序</strong>
+            <select id="starredSortSelect" onchange="handleStarredSortChange()">
+                <option value="level">依 Level 排序</option>
+                <option value="date">依標記日期排序</option>
+            </select>
+            <span class="starred-sort-note">舊有標記沒有日期資料，會歸在「日期未記錄」。</span>
         </div>
 
         <div id="dailyWordsToolbar" class="daily-words-toolbar">
@@ -731,6 +811,8 @@
     const dayWordsRef = db.ref('dayWords');
     const wrongRef = db.ref('wrongWords');
     const starredRef = db.ref('starredWords');
+    const starredWordDatesRef = db.ref('starredWordDates');
+    const masteredOverridesRef = db.ref('masteredOverrides');
     const testSessionsRef = db.ref('testSessions');
 
     let currentLevelData = [];
@@ -741,6 +823,10 @@
     let dayWordsData = {};
     let wrongWords = {};
     let starredWords = {};
+    let starredWordDates = {};
+    let masteredOverrides = {};
+    let selectionMode = false;
+    const selectedWordItems = new Map();
     let currentDate = new Date();
     let activeSelectedDate = '';
     let chartInstance = null;
@@ -882,7 +968,7 @@
         toggle.setAttribute('aria-label', toggle.title);
         toggle.setAttribute('aria-expanded', String(!collapsed));
 
-        try { localStorage.setItem('vocabSidebarCollapsed', collapsed ? '1' : '0'); }
+        try { localStorage.setItem('vocabSidebarCollapsed_v2', collapsed ? '1' : '0'); }
         catch (error) { console.warn('無法保存側邊欄狀態。', error); }
     }
 
@@ -893,7 +979,7 @@
 
     function initSidebarState() {
         let collapsed = false;
-        try { collapsed = localStorage.getItem('vocabSidebarCollapsed') === '1'; }
+        try { collapsed = localStorage.getItem('vocabSidebarCollapsed_v2') === '1'; }
         catch (error) { console.warn('無法讀取側邊欄狀態。', error); }
         setSidebarCollapsed(collapsed);
     }
@@ -937,7 +1023,7 @@
     }
 
     async function checkAndInitDatabase() {
-        const nodesToEnsure = ['vocabData', 'studiedWords', 'testStats', 'dayWords', 'wrongWords', 'starredWords', 'testSessions'];
+        const nodesToEnsure = ['vocabData', 'studiedWords', 'testStats', 'dayWords', 'wrongWords', 'starredWords', 'starredWordDates', 'masteredOverrides', 'testSessions'];
         for (const nodeName of nodesToEnsure) {
             const snapshot = await db.ref(nodeName).once('value');
             if (!snapshot.exists()) {
@@ -1090,6 +1176,7 @@
     }
 
     async function openDailyWordsView(element) {
+        if (selectionMode) { selectionMode = false; selectedWordItems.clear(); updateSelectionControls(); }
         document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
         if (element) element.classList.add('active');
 
@@ -1276,6 +1363,7 @@
 
     function handleStatusFilterChange() {
         updateWrongFilterControls();
+        updateStarredSortControls();
         filterSubLevel();
     }
 
@@ -1338,6 +1426,183 @@
         return words;
     }
 
+    function normalizeWordKey(word) {
+        return String(word || '').trim().toLocaleLowerCase();
+    }
+
+    function updateSelectionControls() {
+        const toolbar = document.getElementById('selectionToolbar');
+        const toggle = document.getElementById('selectionToggleBtn');
+        const count = document.getElementById('selectionCount');
+        if (toolbar) toolbar.style.display = selectionMode ? 'flex' : 'none';
+        if (toggle) {
+            toggle.classList.toggle('is-active', selectionMode);
+            toggle.textContent = selectionMode ? '選擇中' : '選擇';
+            toggle.setAttribute('aria-pressed', String(selectionMode));
+        }
+        if (count) count.textContent = `已選取 ${selectedWordItems.size} 個單字`;
+    }
+
+    function toggleSelectionMode(force) {
+        const next = typeof force === 'boolean' ? force : !selectionMode;
+        selectionMode = next;
+        if (!next) selectedWordItems.clear();
+        updateSelectionControls();
+        filterSubLevel();
+    }
+
+    function toggleWordSelection(item, cardElement) {
+        const id = normalizeWordKey(item?.word);
+        if (!id) return;
+        if (selectedWordItems.has(id)) selectedWordItems.delete(id);
+        else selectedWordItems.set(id, item);
+
+        if (cardElement) {
+            const selected = selectedWordItems.has(id);
+            cardElement.classList.toggle('is-selected', selected);
+            const indicator = cardElement.querySelector('.flashcard-select-indicator');
+            if (indicator) indicator.textContent = selected ? '✓' : '';
+        }
+        updateSelectionControls();
+    }
+
+    function selectAllVisibleWords() {
+        document.querySelectorAll('#flashcardGrid .flashcard-item').forEach(card => {
+            const item = card._vocabItem;
+            const id = normalizeWordKey(item?.word);
+            if (id) selectedWordItems.set(id, item);
+        });
+        filterSubLevel();
+        updateSelectionControls();
+    }
+
+    function clearSelectedWords() {
+        selectedWordItems.clear();
+        filterSubLevel();
+        updateSelectionControls();
+    }
+
+    async function applyBatchStatus() {
+        const selectedItems = Array.from(selectedWordItems.values());
+        if (!selectedItems.length) {
+            alert('請先選取至少一個單字。');
+            return;
+        }
+
+        const status = document.getElementById('batchStatusSelect').value;
+        const action = document.getElementById('batchActionSelect').value;
+        const shouldAdd = action === 'add';
+        const updates = {};
+        const timestamp = Date.now();
+        const keys = selectedItems.map(item => ({ item, key: getWordKey(item.word) }));
+
+        keys.forEach(({ item, key }) => {
+            if (status === 'wrong') {
+                updates[`wrongWords/${key}`] = shouldAdd ? true : null;
+            } else if (status === 'starred') {
+                updates[`starredWords/${key}`] = shouldAdd ? true : null;
+                updates[`starredWordDates/${key}`] = shouldAdd ? timestamp : null;
+            } else if (status === 'mastered') {
+                updates[`masteredOverrides/${key}`] = shouldAdd ? true : false;
+            }
+        });
+
+        try {
+            await db.ref().update(updates);
+            keys.forEach(({ item, key }) => {
+                if (status === 'wrong') {
+                    if (shouldAdd) wrongWords[key] = true;
+                    else { delete wrongWords[key]; delete wrongWords[item.word]; }
+                } else if (status === 'starred') {
+                    if (shouldAdd) {
+                        starredWords[key] = true;
+                        starredWordDates[key] = timestamp;
+                    } else {
+                        delete starredWords[key]; delete starredWords[item.word];
+                        delete starredWordDates[key]; delete starredWordDates[item.word];
+                    }
+                } else if (status === 'mastered') {
+                    masteredOverrides[key] = shouldAdd;
+                }
+            });
+            updateStats();
+            filterSubLevel();
+            updateSelectionControls();
+            const statusName = status === 'wrong' ? '錯誤標記' : status === 'starred' ? '星號標記' : '精熟狀態';
+            alert(`已${shouldAdd ? '加入' : '移除'} ${selectedItems.length} 個單字的${statusName}。`);
+        } catch (error) {
+            console.error(error);
+            alert('批次修改失敗，請檢查雲端連線或 Firebase 權限。');
+        }
+    }
+
+    function getStarredTimestamp(word) {
+        const value = getWordMapValue(starredWordDates, word);
+        if (typeof value === 'number' && Number.isFinite(value)) return value;
+        if (typeof value === 'string' && value.trim()) {
+            const parsed = Date.parse(value);
+            if (Number.isFinite(parsed)) return parsed;
+        }
+        if (value && typeof value === 'object') {
+            const candidate = Number(value.timestamp || value.createdAt || value.date);
+            if (Number.isFinite(candidate) && candidate > 0) return candidate;
+        }
+        return 0;
+    }
+
+    function handleStarredSortChange() {
+        const sort = document.getElementById('starredSortSelect')?.value || 'level';
+        try { localStorage.setItem('vocabStarredSort', sort); }
+        catch (error) { console.warn('無法保存標記單字排序設定。', error); }
+        filterSubLevel();
+    }
+
+    function initStarredSortPreference() {
+        try {
+            const saved = localStorage.getItem('vocabStarredSort');
+            if (saved === 'date' || saved === 'level') document.getElementById('starredSortSelect').value = saved;
+        } catch (error) { console.warn('無法讀取標記單字排序設定。', error); }
+    }
+
+    function updateStarredSortControls() {
+        const controls = document.getElementById('starredSortControls');
+        if (controls) controls.style.display = (!isDailyWordsView && document.getElementById('statusFilterSelect').value === 'starred') ? 'flex' : 'none';
+    }
+
+    function renderStarredResultsByDate(items) {
+        const grid = document.getElementById('flashcardGrid');
+        grid.classList.add('is-grouped');
+        grid.innerHTML = '';
+        const buckets = new Map();
+        items.forEach(item => {
+            const timestamp = getStarredTimestamp(item.word);
+            const dateKey = timestamp ? (() => {
+                const date = new Date(timestamp);
+                return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+            })() : '日期未記錄';
+            if (!buckets.has(dateKey)) buckets.set(dateKey, []);
+            buckets.get(dateKey).push(item);
+        });
+        const dateKeys = Array.from(buckets.keys()).sort((a, b) => {
+            if (a === '日期未記錄') return 1;
+            if (b === '日期未記錄') return -1;
+            return b.localeCompare(a);
+        });
+        dateKeys.forEach(dateKey => {
+            const dateItems = buckets.get(dateKey);
+            const section = document.createElement('section');
+            section.className = 'level-result-section';
+            const heading = document.createElement('h3');
+            heading.className = 'level-result-title';
+            heading.textContent = `${dateKey}（${dateItems.length} 個）`;
+            const resultGrid = document.createElement('div');
+            resultGrid.className = 'level-result-grid';
+            dateItems.forEach(item => resultGrid.appendChild(createFlashcardElement(item)));
+            section.append(heading, resultGrid);
+            grid.appendChild(section);
+        });
+    }
+
     function renderCards(dataList) {
         const grid = document.getElementById('flashcardGrid');
         grid.classList.remove('is-grouped');
@@ -1349,15 +1614,27 @@
         dataList.forEach(item => grid.appendChild(createFlashcardElement(item)));
     }
 
+    function isWordMastered(word) {
+        const override = getWordMapValue(masteredOverrides, word);
+        if (override === true || override === false) return override;
+        return (Number(getWordMapValue(testStats, word)) || 0) >= 4;
+    }
+
     function createFlashcardElement(item) {
         const isStudied = getWordMapValue(studiedWords, item.word) === true;
-        const correctCount = Number(getWordMapValue(testStats, item.word)) || 0;
-        const isMastered = correctCount >= 4;
+        const isMastered = isWordMastered(item.word);
         const isWrong = getWordMapValue(wrongWords, item.word) === true;
         const isStarred = getWordMapValue(starredWords, item.word) === true;
+        const selected = selectedWordItems.has(normalizeWordKey(item.word));
         const card = document.createElement('div');
-        card.className = `flashcard-item ${isStudied ? 'is-studied' : ''} ${isWrong ? 'is-wrong' : ''} ${isMastered ? 'is-mastered' : ''} ${isStarred ? 'is-starred' : ''}`;
-        card.onclick = () => openCardDetail(item);
+        card.className = `flashcard-item ${isStudied ? 'is-studied' : ''} ${isWrong ? 'is-wrong' : ''} ${isMastered ? 'is-mastered' : ''} ${isStarred ? 'is-starred' : ''} ${selectionMode ? 'selection-mode' : ''} ${selected ? 'is-selected' : ''}`;
+        card.dataset.word = item.word || '';
+        card._vocabItem = item;
+        card.onclick = () => selectionMode ? toggleWordSelection(item, card) : openCardDetail(item);
+
+        const indicator = document.createElement('span');
+        indicator.className = 'flashcard-select-indicator';
+        indicator.textContent = selected ? '✓' : '';
         const word = document.createElement('div');
         word.className = 'flashcard-word';
         word.textContent = item.word || '';
@@ -1367,7 +1644,7 @@
         const definition = document.createElement('div');
         definition.className = 'flashcard-def';
         definition.textContent = item.definition || '';
-        card.append(word, meta, definition);
+        card.append(indicator, word, meta, definition);
         return card;
     }
 
@@ -1382,6 +1659,7 @@
             subLevelSelect.style.display = 'none';
             document.getElementById('currentLevelTitle').textContent = `每日單字（${currentDailyWords.length}）`;
             document.getElementById('wrongFilterControls').style.display = 'none';
+            updateStarredSortControls();
             if (!studiedWordsReady || !starredWordsReady) {
                 grid.classList.remove('is-grouped');
                 grid.textContent = '正在同步背誦與標記紀錄…';
@@ -1394,6 +1672,7 @@
         subLevelSelect.style.display = crossLevel ? 'none' : '';
         document.getElementById('currentLevelTitle').textContent = crossLevel ? '全級篩選結果' : LEVELS.find(level => level.fileName === currentFileName)?.title || 'Level 1';
         updateWrongFilterControls();
+        updateStarredSortControls();
 
         if (crossLevel) {
             grid.classList.add('is-grouped');
@@ -1411,6 +1690,22 @@
             if (token !== filterRenderToken) return;
 
             const wrongSet = statusFilter === 'wrong' ? getWrongWordsForScope() : null;
+            if (statusFilter === 'starred' && document.getElementById('starredSortSelect').value === 'date') {
+                const allStarred = [];
+                allData.forEach(levelData => {
+                    levelData.forEach(item => {
+                        if (getWordMapValue(starredWords, item.word) !== true) return;
+                        if (keyword && !getSearchableText(item).includes(keyword)) return;
+                        allStarred.push(item);
+                    });
+                });
+                if (allStarred.length) renderStarredResultsByDate(allStarred);
+                else {
+                    grid.classList.add('is-grouped');
+                    grid.textContent = '六個等級中沒有符合條件的標記單字。';
+                }
+                return;
+            }
             let totalResults = 0;
             grid.innerHTML = '';
             LEVELS.forEach((level, index) => {
@@ -1420,7 +1715,7 @@
                 } else if (statusFilter === 'unstudied') {
                     filtered = filtered.filter(item => getWordMapValue(studiedWords, item.word) !== true);
                 } else if (statusFilter === 'mastered') {
-                    filtered = filtered.filter(item => (Number(getWordMapValue(testStats, item.word)) || 0) >= 4);
+                    filtered = filtered.filter(item => isWordMastered(item.word));
                 } else if (statusFilter === 'wrong') {
                     filtered = filtered.filter(item => wrongSet.has(String(item.word).toLowerCase()));
                 } else if (statusFilter === 'starred') {
@@ -1482,6 +1777,7 @@
     }
 
     function openTestView(element) {
+        if (selectionMode) { selectionMode = false; selectedWordItems.clear(); updateSelectionControls(); }
         isDailyWordsView = false;
         currentDailyWords = [];
         document.getElementById('dailyWordsToolbar').style.display = 'none';
@@ -1590,10 +1886,14 @@
         const starBtn = document.getElementById('modalStarBtn');
         starBtn.disabled = true;
 
-        const action = newStarred ? starredRef.child(key).set(true) : starredRef.child(key).remove();
+        const timestamp = Date.now();
+        const updates = {};
+        updates[`starredWords/${key}`] = newStarred ? true : null;
+        updates[`starredWordDates/${key}`] = newStarred ? timestamp : null;
+        const action = db.ref().update(updates);
         action.then(() => {
-            if (newStarred) starredWords[key] = true;
-            else delete starredWords[key];
+            if (newStarred) { starredWords[key] = true; starredWordDates[key] = timestamp; }
+            else { delete starredWords[key]; delete starredWordDates[key]; }
             starBtn.style.opacity = newStarred ? '1' : '0.3';
             starBtn.title = newStarred ? '取消標記單字' : '點擊標記單字';
             filterSubLevel();
@@ -1704,6 +2004,8 @@
 
     async function init() {
         initSidebarState();
+        initStarredSortPreference();
+        updateSelectionControls();
         try {
             await checkAndInitDatabase();
             renderLevelNavigation();
@@ -1756,6 +2058,17 @@
                 if (!wasReady && studiedWordsReady && starredWordsReady && isDailyWordsView) drawDailyWords(false);
                 else filterSubLevel();
             }, error => { console.error(error); setSyncStatus('標記紀錄同步失敗', true); });
+
+            starredWordDatesRef.on('value', snap => {
+                starredWordDates = snap.val() || {};
+                if (document.getElementById('statusFilterSelect').value === 'starred') filterSubLevel();
+            }, error => { console.error(error); setSyncStatus('標記日期同步失敗', true); });
+
+            masteredOverridesRef.on('value', snap => {
+                masteredOverrides = snap.val() || {};
+                updateStats();
+                if (document.getElementById('statusFilterSelect').value === 'mastered') filterSubLevel();
+            }, error => { console.error(error); setSyncStatus('精熟狀態同步失敗', true); });
 
             testSessionsRef.on('value', snap => {
                 testSessions = snap.val() || {};
@@ -1930,7 +2243,20 @@
             }
         }
 
-        const masteredCount = Object.values(testStats || {}).filter(value => Number(value) >= 4).length;
+        const masteredSet = new Set();
+        Object.entries(testStats || {}).forEach(([storedKey, value]) => {
+            const word = decodeWordKey(storedKey);
+            if (Number(value) >= 4 && getWordMapValue(masteredOverrides, word) !== false) {
+                masteredSet.add(String(word).toLocaleLowerCase());
+            }
+        });
+        Object.entries(masteredOverrides || {}).forEach(([storedKey, value]) => {
+            const word = decodeWordKey(storedKey);
+            const normalized = String(word).toLocaleLowerCase();
+            if (value === true) masteredSet.add(normalized);
+            else if (value === false) masteredSet.delete(normalized);
+        });
+        const masteredCount = masteredSet.size;
         const wrongCount = Object.values(wrongWords || {}).filter(Boolean).length;
         const starredCount = Object.values(starredWords || {}).filter(Boolean).length;
 
@@ -2138,10 +2464,14 @@
         const nextState = !isStarred;
         const btn = document.getElementById('testQuestionStar');
         if (btn) btn.disabled = true;
-        const action = nextState ? starredRef.child(key).set(true) : starredRef.child(key).remove();
+        const timestamp = Date.now();
+        const updates = {};
+        updates[`starredWords/${key}`] = nextState ? true : null;
+        updates[`starredWordDates/${key}`] = nextState ? timestamp : null;
+        const action = db.ref().update(updates);
         action.then(() => {
-            if (nextState) starredWords[key] = true;
-            else delete starredWords[key];
+            if (nextState) { starredWords[key] = true; starredWordDates[key] = timestamp; }
+            else { delete starredWords[key]; delete starredWordDates[key]; }
             renderTestQuestion();
         }).catch(error => {
             console.error(error);
