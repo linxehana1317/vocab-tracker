@@ -595,8 +595,9 @@
                 <option value="add">加入</option>
                 <option value="remove">移除</option>
             </select>
-            <button type="button" onclick="applyBatchStatus()">套用</button>
+            <button type="button" id="batchApplyButton" onclick="applyBatchStatus()">套用</button>
             <button type="button" class="btn-secondary" onclick="toggleSelectionMode(false)">完成</button>
+            <span id="batchStatusFeedback" class="starred-sort-note" role="status" aria-live="polite"></span>
         </div>
 
         <div id="starredSortControls" class="starred-sort-controls">
@@ -1482,7 +1483,49 @@
         updateSelectionControls();
     }
 
+    function getLegacySafeWordKey(word) {
+        const legacyKey = String(word ?? '');
+        // RTDB key 不允許 . # $ [ ] /；遇到這些字元時只使用編碼後的新 key。
+        return legacyKey && !/[.#$\[\]\/]/.test(legacyKey) ? legacyKey : null;
+    }
+
+    async function removeWordStatusEntry(ref, key, word) {
+        const tasks = [ref.child(key).remove()];
+        const legacyKey = getLegacySafeWordKey(word);
+        if (legacyKey && legacyKey !== key) tasks.push(ref.child(legacyKey).remove());
+        await Promise.all(tasks);
+    }
+
+    async function writeOneBatchStatus(item, status, shouldAdd, timestamp) {
+        const word = String(item?.word || '').trim();
+        if (!word) throw new Error('選取清單中有空白單字。');
+        const key = getWordKey(word);
+
+        if (status === 'wrong') {
+            if (shouldAdd) await wrongRef.child(key).set(true);
+            else await removeWordStatusEntry(wrongRef, key, word);
+        } else if (status === 'starred') {
+            if (shouldAdd) {
+                await Promise.all([
+                    starredRef.child(key).set(true),
+                    starredWordDatesRef.child(key).set(timestamp)
+                ]);
+            } else {
+                await Promise.all([
+                    removeWordStatusEntry(starredRef, key, word),
+                    removeWordStatusEntry(starredWordDatesRef, key, word)
+                ]);
+            }
+        } else if (status === 'mastered') {
+            // false 是明確取消精熟的覆寫值，避免測驗答對次數仍達 4 次時又自動顯示精熟。
+            await masteredOverridesRef.child(key).set(shouldAdd);
+        } else {
+            throw new Error('未知的批次狀態類型。');
+        }
+    }
+
     async function applyBatchStatus() {
+        if (applyBatchStatus.isBusy) return;
         const selectedItems = Array.from(selectedWordItems.values());
         if (!selectedItems.length) {
             alert('請先選取至少一個單字。');
@@ -1492,24 +1535,30 @@
         const status = document.getElementById('batchStatusSelect').value;
         const action = document.getElementById('batchActionSelect').value;
         const shouldAdd = action === 'add';
-        const updates = {};
         const timestamp = Date.now();
-        const keys = selectedItems.map(item => ({ item, key: getWordKey(item.word) }));
-
-        keys.forEach(({ item, key }) => {
-            if (status === 'wrong') {
-                updates[`wrongWords/${key}`] = shouldAdd ? true : null;
-            } else if (status === 'starred') {
-                updates[`starredWords/${key}`] = shouldAdd ? true : null;
-                updates[`starredWordDates/${key}`] = shouldAdd ? timestamp : null;
-            } else if (status === 'mastered') {
-                updates[`masteredOverrides/${key}`] = shouldAdd ? true : false;
-            }
-        });
+        const applyButton = document.getElementById('batchApplyButton');
+        const feedback = document.getElementById('batchStatusFeedback');
+        applyBatchStatus.isBusy = true;
+        if (applyButton) {
+            applyButton.disabled = true;
+            applyButton.textContent = '處理中…';
+        }
+        if (feedback) feedback.textContent = `正在${shouldAdd ? '加入' : '移除'} ${selectedItems.length} 個單字…`;
 
         try {
-            await db.ref().update(updates);
-            keys.forEach(({ item, key }) => {
+            // 逐筆寫入各自的 Firebase 節點，避免多路徑 update 因其中一條路徑失敗而整批無法判斷。
+            const results = await Promise.allSettled(
+                selectedItems.map(item => writeOneBatchStatus(item, status, shouldAdd, timestamp))
+            );
+            const succeeded = [];
+            const failed = [];
+            results.forEach((result, index) => {
+                if (result.status === 'fulfilled') succeeded.push(selectedItems[index]);
+                else failed.push({ item: selectedItems[index], error: result.reason });
+            });
+
+            succeeded.forEach(item => {
+                const key = getWordKey(item.word);
                 if (status === 'wrong') {
                     if (shouldAdd) wrongWords[key] = true;
                     else { delete wrongWords[key]; delete wrongWords[item.word]; }
@@ -1525,14 +1574,35 @@
                     masteredOverrides[key] = shouldAdd;
                 }
             });
+
             updateStats();
-            filterSubLevel();
+            await filterSubLevel();
             updateSelectionControls();
+
             const statusName = status === 'wrong' ? '錯誤標記' : status === 'starred' ? '星號標記' : '精熟狀態';
-            alert(`已${shouldAdd ? '加入' : '移除'} ${selectedItems.length} 個單字的${statusName}。`);
+            if (failed.length === 0) {
+                const message = `已${shouldAdd ? '加入' : '移除'} ${succeeded.length} 個單字的${statusName}。`;
+                if (feedback) feedback.textContent = message;
+                alert(message);
+            } else {
+                const firstError = failed[0].error;
+                console.error('批次修改部分失敗：', failed);
+                const errorText = firstError?.message || firstError?.code || String(firstError || '未知錯誤');
+                const message = `${succeeded.length} 個成功，${failed.length} 個失敗。\n第一筆失敗：${failed[0].item.word}\n原因：${errorText}`;
+                if (feedback) feedback.textContent = `${succeeded.length} 成功、${failed.length} 失敗`;
+                alert(`批次修改未完全成功。\n${message}\n\n請開啟瀏覽器 F12 的 Console 查看詳細錯誤。`);
+            }
         } catch (error) {
-            console.error(error);
-            alert('批次修改失敗，請檢查雲端連線或 Firebase 權限。');
+            console.error('批次修改發生錯誤：', error);
+            const errorText = error?.message || error?.code || String(error || '未知錯誤');
+            if (feedback) feedback.textContent = '修改失敗，請查看錯誤訊息。';
+            alert(`批次修改失敗：${errorText}\n\n請確認 Firebase 連線與資料庫寫入權限。`);
+        } finally {
+            applyBatchStatus.isBusy = false;
+            if (applyButton) {
+                applyButton.disabled = false;
+                applyButton.textContent = '套用';
+            }
         }
     }
 
