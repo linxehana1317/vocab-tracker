@@ -146,27 +146,6 @@
             line-height: 1;
         }
         .search-clear:hover { background: #cbd5e1; color: #1e293b; }
-        .wrong-filter-controls {
-            display: none;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 8px;
-            margin: -10px 0 18px;
-            padding: 10px 12px;
-            background: #fff;
-            border: 1px solid var(--border);
-            border-radius: 10px;
-            font-size: 13px;
-        }
-        .wrong-filter-controls select, .wrong-filter-controls input {
-            padding: 7px 10px;
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            background: #fff;
-            color: var(--text);
-            font: inherit;
-        }
-        .wrong-filter-note { color: var(--muted); font-size: 12px; }
         .selection-toolbar,
         .starred-sort-controls {
             display: none;
@@ -862,7 +841,6 @@
     let currentTestSourceLabel = '';
     let currentTestAnswers = [];
     let currentTestOptions = [];
-    let testSessions = {};
     let testHasBeenSubmitted = false;
     let filterRenderToken = 0;
     let currentLevelLoadToken = 0;
@@ -1208,7 +1186,6 @@
         const todaySet = getDailyWordSet(getTodayYYYYMMDD());
         dailyWordCount = todaySet ? todaySet.requestedCount : 10;
         document.getElementById('dailyWordsCount').value = String(dailyWordCount);
-        document.getElementById('wrongFilterControls').style.display = 'none';
         document.getElementById('statusFilterSelect').value = 'all';
         document.getElementById('searchInput').value = '';
         document.getElementById('clearSearchBtn').style.display = 'none';
@@ -1378,71 +1355,21 @@
     }
 
     function handleStatusFilterChange() {
-        updateWrongFilterControls();
         updateStarredSortControls();
         filterSubLevel();
     }
 
-    function handleWrongScopeChange() {
-        updateWrongFilterControls();
-        filterSubLevel();
-    }
-
-    function updateWrongFilterControls() {
-        const controls = document.getElementById('wrongFilterControls');
-        const isWrong = document.getElementById('statusFilterSelect').value === 'wrong';
-        controls.style.display = isWrong ? 'flex' : 'none';
-        if (!isWrong) return;
-
-        const scope = document.getElementById('wrongScopeSelect').value;
-        const dateInput = document.getElementById('wrongDateInput');
-        const sessionSelect = document.getElementById('wrongSessionSelect');
-        dateInput.style.display = scope === 'date' ? 'inline-block' : 'none';
-        sessionSelect.style.display = scope === 'session' ? 'inline-block' : 'none';
-
-        const note = document.getElementById('wrongFilterNote');
-        if (scope === 'all') {
-            note.textContent = '不分日期，顯示所有曾答錯的單字。';
-        } else if (scope === 'date') {
-            note.textContent = '只顯示該日測驗中答錯的單字；僅包含此版本更新後新增的測驗紀錄。';
-        } else {
-            note.textContent = '只顯示選定那次測驗的錯題；舊版測驗沒有保存逐次紀錄。';
-        }
-    }
-
-    function getWrongWordsForScope() {
-        const scope = document.getElementById('wrongScopeSelect').value;
+    // 錯誤單字篩選固定顯示所有曾答錯的單字，不再依日期或單次測驗縮小範圍。
+    function getAllWrongWordsSet() {
         const words = new Set();
-        const addSessionWords = session => {
-            const saved = session?.wrongWords;
-            if (Array.isArray(saved)) {
-                saved.forEach(item => { if (item?.word) words.add(String(item.word).toLowerCase()); });
-            } else if (saved && typeof saved === 'object') {
-                Object.values(saved).forEach(item => {
-                    const word = typeof item === 'string' ? item : item?.word;
-                    if (word) words.add(String(word).toLowerCase());
-                });
-            }
-        };
-
-        if (scope === 'all') {
-            Object.entries(wrongWords || {}).forEach(([key, value]) => {
-                if (value) words.add(decodeWordKey(key).toLowerCase());
-            });
-        } else if (scope === 'date') {
-            const date = (document.getElementById('wrongDateInput').value || '').replace(/-/g, '');
-            if (!date) return words;
-            Object.values(testSessions || {}).forEach(session => {
-                if (session?.date === date) addSessionWords(session);
-            });
-        } else if (scope === 'session') {
-            const session = testSessions?.[document.getElementById('wrongSessionSelect').value];
-            if (session) addSessionWords(session);
-        }
+        Object.entries(wrongWords || {}).forEach(([key, value]) => {
+            if (value) words.add(decodeWordKey(key).toLowerCase());
+        });
         return words;
     }
 
     function normalizeWordKey(word) {
+
         return String(word || '').trim().toLocaleLowerCase();
     }
 
@@ -1868,7 +1795,6 @@
         if (isDailyWordsView) {
             subLevelSelect.style.display = 'none';
             document.getElementById('currentLevelTitle').textContent = `每日單字（${currentDailyWords.length}）`;
-            document.getElementById('wrongFilterControls').style.display = 'none';
             updateStarredSortControls();
             if (!studiedWordsReady || !starredWordsReady) {
                 grid.classList.remove('is-grouped');
@@ -1882,7 +1808,6 @@
 
         subLevelSelect.style.display = crossLevel ? 'none' : '';
         document.getElementById('currentLevelTitle').textContent = crossLevel ? '全級篩選結果' : LEVELS.find(level => level.fileName === currentFileName)?.title || 'Level 1';
-        updateWrongFilterControls();
         updateStarredSortControls();
 
         if (crossLevel) {
@@ -1900,7 +1825,7 @@
             }
             if (token !== filterRenderToken) return;
 
-            const wrongSet = statusFilter === 'wrong' ? getWrongWordsForScope() : null;
+            const wrongSet = statusFilter === 'wrong' ? getAllWrongWordsSet() : null;
             const entries = [];
             allData.forEach((levelData, levelIndex) => {
                 const levelTitle = LEVELS[levelIndex].title;
@@ -1922,9 +1847,7 @@
 
             if (!entries.length) {
                 grid.classList.add('is-grouped');
-                grid.textContent = statusFilter === 'wrong' && document.getElementById('wrongScopeSelect').value !== 'all'
-                    ? '此日期／測驗沒有可顯示的錯題。舊版測驗不含逐次錯題紀錄。'
-                    : '六個等級中沒有符合條件的單字。';
+                grid.textContent = '六個等級中沒有符合條件的單字。';
                 return;
             }
 
@@ -1968,7 +1891,6 @@
         clearButton.style.display = hasKeyword ? 'block' : 'none';
         if (hasKeyword && document.getElementById('statusFilterSelect').value !== 'all') {
             document.getElementById('statusFilterSelect').value = 'all';
-            updateWrongFilterControls();
             updateStarredSortControls();
         }
         filterSubLevel();
@@ -1979,7 +1901,6 @@
         input.value = '';
         document.getElementById('clearSearchBtn').style.display = 'none';
         document.getElementById('statusFilterSelect').value = 'all';
-        updateWrongFilterControls();
         updateStarredSortControls();
         filterSubLevel();
     }
@@ -2194,27 +2115,6 @@
         el.style.color = isError ? '#dc2626' : '#059669';
     }
 
-    function populateWrongSessionOptions() {
-        const select = document.getElementById('wrongSessionSelect');
-        const previous = select.value;
-        const sessions = Object.entries(testSessions || {}).sort((a, b) =>
-            (Number(b[1]?.timestamp) || 0) - (Number(a[1]?.timestamp) || 0)
-        );
-        select.innerHTML = '<option value="">選擇某次測驗…</option>';
-        sessions.forEach(([key, session]) => {
-            const option = document.createElement('option');
-            option.value = key;
-            const date = session?.date ? formatYYYYMMDDToStandard(session.date) : '日期未知';
-            const time = session?.timestamp ? new Date(session.timestamp).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) : '';
-            const type = session?.type === 'choice' ? '選擇題' : '填空題';
-            const wrongCount = Number(session?.wrongCount) || Object.keys(session?.wrongWords || {}).length;
-            option.textContent = `${date} ${time} ${type}・${wrongCount} 題錯誤`;
-            select.appendChild(option);
-        });
-        if (previous && sessions.some(([key]) => key === previous)) select.value = previous;
-        else if (sessions.length) select.value = sessions[0][0];
-    }
-
     async function init() {
         initSidebarState();
         initStarredSortPreference();
@@ -2223,8 +2123,6 @@
         try {
             await checkAndInitDatabase();
             renderLevelNavigation();
-            const today = getTodayYYYYMMDD();
-            document.getElementById('wrongDateInput').value = `${today.slice(0,4)}-${today.slice(4,6)}-${today.slice(6,8)}`;
             await fetchLevelData('level1.json');
             initChart();
 
@@ -2294,11 +2192,6 @@
                 if (document.getElementById('statusFilterSelect').value === 'mastered' || (selectionMode && selectionSortMode === 'date' && document.getElementById('batchStatusSelect').value === 'mastered')) filterSubLevel();
             }, error => { console.error(error); setSyncStatus('精熟日期同步失敗', true); });
 
-            testSessionsRef.on('value', snap => {
-                testSessions = snap.val() || {};
-                populateWrongSessionOptions();
-                filterSubLevel();
-            }, error => { console.error(error); setSyncStatus('測驗歷史同步失敗', true); });
         } catch (error) {
             console.error(error);
             setSyncStatus('雲端初始化失敗', true);
