@@ -263,7 +263,22 @@
             border-radius: 6px;
             color: var(--primary);
             font-size: 1rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
         }
+        .group-select-btn {
+            flex: 0 0 auto;
+            padding: 4px 9px;
+            border: 1px solid #c7d2fe;
+            border-radius: 7px;
+            background: #fff;
+            color: var(--primary);
+            font-size: 11px;
+            font-weight: 700;
+        }
+        .group-select-btn:hover { background: #e0e7ff; }
         .level-result-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
         #flashcardGrid.is-grouped { display: block; }
         @media (max-width: 1400px) { .level-result-grid { grid-template-columns: repeat(3, 1fr); } }
@@ -584,9 +599,13 @@
 
         <div id="selectionToolbar" class="selection-toolbar">
             <span id="selectionCount" class="selection-count">已選取 0 個單字</span>
+            <select id="selectionSortSelect" aria-label="選擇清單排序" onchange="handleSelectionSortChange()">
+                <option value="level">依 Level 排序</option>
+                <option value="date">依日期標記</option>
+            </select>
             <button type="button" class="btn-secondary" onclick="selectAllVisibleWords()">全選目前顯示</button>
             <button type="button" class="btn-secondary" onclick="clearSelectedWords()">清除選取</button>
-            <select id="batchStatusSelect" aria-label="批次修改狀態">
+            <select id="batchStatusSelect" aria-label="批次修改狀態" onchange="handleSelectionSortChange()">
                 <option value="wrong">錯誤標記</option>
                 <option value="starred">星號標記</option>
                 <option value="mastered">精熟狀態</option>
@@ -596,17 +615,18 @@
                 <option value="remove">移除</option>
             </select>
             <button type="button" id="batchApplyButton" onclick="applyBatchStatus()">套用</button>
+            <button type="button" id="selectedWordsTestButton" class="btn-secondary" onclick="prepareSelectedWordsTest()">測驗選取單字</button>
             <button type="button" class="btn-secondary" onclick="toggleSelectionMode(false)">完成</button>
             <span id="batchStatusFeedback" class="starred-sort-note" role="status" aria-live="polite"></span>
         </div>
 
         <div id="starredSortControls" class="starred-sort-controls">
-            <strong>標記單字排序</strong>
+            <strong id="statusSortTitle">狀態單字排序</strong>
             <select id="starredSortSelect" onchange="handleStarredSortChange()">
                 <option value="level">依 Level 排序</option>
-                <option value="date">依標記日期排序</option>
+                <option value="date">依日期標記</option>
             </select>
-            <span class="starred-sort-note">舊有標記沒有日期資料，會歸在「日期未記錄」。</span>
+            <span class="starred-sort-note">舊有錯誤／精熟／星號紀錄沒有日期資料，會歸在「日期未記錄」。</span>
         </div>
 
         <div id="dailyWordsToolbar" class="daily-words-toolbar">
@@ -714,6 +734,7 @@
                     <select id="testSource" onchange="toggleTestSource()">
                         <option value="level">依照目前等級範圍/次分類</option>
                         <option value="date">依照指定打卡日期範圍 (YYYYMMDD)</option>
+                        <option value="selected">依照剛才選取的單字</option>
                     </select>
                 </div>
                 <div class="form-group" id="dateRangeGroup" style="display:none;">
@@ -811,9 +832,11 @@
     const statsRef = db.ref('testStats');
     const dayWordsRef = db.ref('dayWords');
     const wrongRef = db.ref('wrongWords');
+    const wrongWordDatesRef = db.ref('wrongWordDates');
     const starredRef = db.ref('starredWords');
     const starredWordDatesRef = db.ref('starredWordDates');
     const masteredOverridesRef = db.ref('masteredOverrides');
+    const masteredWordDatesRef = db.ref('masteredWordDates');
     const testSessionsRef = db.ref('testSessions');
 
     let currentLevelData = [];
@@ -823,10 +846,13 @@
     let testStats = {};
     let dayWordsData = {};
     let wrongWords = {};
+    let wrongWordDates = {};
     let starredWords = {};
     let starredWordDates = {};
     let masteredOverrides = {};
+    let masteredWordDates = {};
     let selectionMode = false;
+    let selectionSortMode = 'level';
     const selectedWordItems = new Map();
     let currentDate = new Date();
     let activeSelectedDate = '';
@@ -845,6 +871,7 @@
     let currentTestQuestions = [];
     let currentTestIndex = 0;
     let currentTestType = 'choice';
+    let currentTestSourceLabel = '';
     let currentTestAnswers = [];
     let currentTestOptions = [];
     let testSessions = {};
@@ -1024,7 +1051,7 @@
     }
 
     async function checkAndInitDatabase() {
-        const nodesToEnsure = ['vocabData', 'studiedWords', 'testStats', 'dayWords', 'wrongWords', 'starredWords', 'starredWordDates', 'masteredOverrides', 'testSessions'];
+        const nodesToEnsure = ['vocabData', 'studiedWords', 'testStats', 'dayWords', 'wrongWords', 'wrongWordDates', 'starredWords', 'starredWordDates', 'masteredOverrides', 'masteredWordDates', 'testSessions'];
         for (const nodeName of nodesToEnsure) {
             const snapshot = await db.ref(nodeName).once('value');
             if (!snapshot.exists()) {
@@ -1359,7 +1386,7 @@
     function isCrossLevelFilterActive() {
         const keyword = document.getElementById('searchInput').value.trim();
         const status = document.getElementById('statusFilterSelect').value;
-        return keyword.length > 0 || ['mastered', 'wrong', 'starred'].includes(status);
+        return selectionMode || keyword.length > 0 || ['mastered', 'wrong', 'starred'].includes(status);
     }
 
     function handleStatusFilterChange() {
@@ -1435,6 +1462,7 @@
         const toolbar = document.getElementById('selectionToolbar');
         const toggle = document.getElementById('selectionToggleBtn');
         const count = document.getElementById('selectionCount');
+        const testButton = document.getElementById('selectedWordsTestButton');
         if (toolbar) toolbar.style.display = selectionMode ? 'flex' : 'none';
         if (toggle) {
             toggle.classList.toggle('is-active', selectionMode);
@@ -1442,6 +1470,7 @@
             toggle.setAttribute('aria-pressed', String(selectionMode));
         }
         if (count) count.textContent = `已選取 ${selectedWordItems.size} 個單字`;
+        if (testButton) testButton.disabled = selectedWordItems.size === 0;
     }
 
     function toggleSelectionMode(force) {
@@ -1450,6 +1479,22 @@
         if (!next) selectedWordItems.clear();
         updateSelectionControls();
         filterSubLevel();
+    }
+
+    function handleSelectionSortChange() {
+        selectionSortMode = document.getElementById('selectionSortSelect')?.value || 'level';
+        try { localStorage.setItem('vocabSelectionSort', selectionSortMode); }
+        catch (error) { console.warn('無法保存選擇模式排序設定。', error); }
+        filterSubLevel();
+    }
+
+    function initSelectionSortPreference() {
+        try {
+            const saved = localStorage.getItem('vocabSelectionSort');
+            if (saved === 'date' || saved === 'level') selectionSortMode = saved;
+        } catch (error) { console.warn('無法讀取選擇模式排序設定。', error); }
+        const select = document.getElementById('selectionSortSelect');
+        if (select) select.value = selectionSortMode;
     }
 
     function toggleWordSelection(item, cardElement) {
@@ -1472,6 +1517,19 @@
             const item = card._vocabItem;
             const id = normalizeWordKey(item?.word);
             if (id) selectedWordItems.set(id, item);
+        });
+        filterSubLevel();
+        updateSelectionControls();
+    }
+
+    function selectWordsInGroup(items) {
+        if (!Array.isArray(items) || !items.length) return;
+        const allSelected = items.every(item => selectedWordItems.has(normalizeWordKey(item.word)));
+        items.forEach(item => {
+            const id = normalizeWordKey(item?.word);
+            if (!id) return;
+            if (allSelected) selectedWordItems.delete(id);
+            else selectedWordItems.set(id, item);
         });
         filterSubLevel();
         updateSelectionControls();
@@ -1502,13 +1560,24 @@
         const key = getWordKey(word);
 
         if (status === 'wrong') {
-            if (shouldAdd) await wrongRef.child(key).set(true);
-            else await removeWordStatusEntry(wrongRef, key, word);
+            if (shouldAdd) {
+                const markedAt = getStatusTimestamp(word, 'wrong') || timestamp;
+                await Promise.all([
+                    wrongRef.child(key).set(true),
+                    wrongWordDatesRef.child(key).set(markedAt)
+                ]);
+            } else {
+                await Promise.all([
+                    removeWordStatusEntry(wrongRef, key, word),
+                    removeWordStatusEntry(wrongWordDatesRef, key, word)
+                ]);
+            }
         } else if (status === 'starred') {
             if (shouldAdd) {
+                const markedAt = getStatusTimestamp(word, 'starred') || timestamp;
                 await Promise.all([
                     starredRef.child(key).set(true),
-                    starredWordDatesRef.child(key).set(timestamp)
+                    starredWordDatesRef.child(key).set(markedAt)
                 ]);
             } else {
                 await Promise.all([
@@ -1517,8 +1586,18 @@
                 ]);
             }
         } else if (status === 'mastered') {
-            // false 是明確取消精熟的覆寫值，避免測驗答對次數仍達 4 次時又自動顯示精熟。
-            await masteredOverridesRef.child(key).set(shouldAdd);
+            if (shouldAdd) {
+                const markedAt = getStatusTimestamp(word, 'mastered') || timestamp;
+                await Promise.all([
+                    masteredOverridesRef.child(key).set(true),
+                    masteredWordDatesRef.child(key).set(markedAt)
+                ]);
+            } else {
+                await Promise.all([
+                    masteredOverridesRef.child(key).set(false),
+                    removeWordStatusEntry(masteredWordDatesRef, key, word)
+                ]);
+            }
         } else {
             throw new Error('未知的批次狀態類型。');
         }
@@ -1560,18 +1639,25 @@
             succeeded.forEach(item => {
                 const key = getWordKey(item.word);
                 if (status === 'wrong') {
-                    if (shouldAdd) wrongWords[key] = true;
-                    else { delete wrongWords[key]; delete wrongWords[item.word]; }
+                    if (shouldAdd) {
+                        wrongWords[key] = true;
+                        wrongWordDates[key] = getStatusTimestamp(item.word, 'wrong') || timestamp;
+                    } else {
+                        delete wrongWords[key]; delete wrongWords[item.word];
+                        delete wrongWordDates[key]; delete wrongWordDates[item.word];
+                    }
                 } else if (status === 'starred') {
                     if (shouldAdd) {
                         starredWords[key] = true;
-                        starredWordDates[key] = timestamp;
+                        starredWordDates[key] = getStatusTimestamp(item.word, 'starred') || timestamp;
                     } else {
                         delete starredWords[key]; delete starredWords[item.word];
                         delete starredWordDates[key]; delete starredWordDates[item.word];
                     }
                 } else if (status === 'mastered') {
                     masteredOverrides[key] = shouldAdd;
+                    if (shouldAdd) masteredWordDates[key] = getStatusTimestamp(item.word, 'mastered') || timestamp;
+                    else { delete masteredWordDates[key]; delete masteredWordDates[item.word]; }
                 }
             });
 
@@ -1606,12 +1692,20 @@
         }
     }
 
-    function getStarredTimestamp(word) {
-        const value = getWordMapValue(starredWordDates, word);
+    function getTimestampFromMap(map, word) {
+        const value = getWordMapValue(map, word);
         if (typeof value === 'number' && Number.isFinite(value)) return value;
         if (typeof value === 'string' && value.trim()) {
             const parsed = Date.parse(value);
             if (Number.isFinite(parsed)) return parsed;
+            const digits = value.replace(/\D/g, '');
+            if (/^\d{8}$/.test(digits)) {
+                const y = Number(digits.slice(0, 4));
+                const m = Number(digits.slice(4, 6)) - 1;
+                const d = Number(digits.slice(6, 8));
+                const date = new Date(y, m, d);
+                if (date.getFullYear() === y && date.getMonth() === m && date.getDate() === d) return date.getTime();
+            }
         }
         if (value && typeof value === 'object') {
             const candidate = Number(value.timestamp || value.createdAt || value.date);
@@ -1620,57 +1714,114 @@
         return 0;
     }
 
+    function getStatusTimestamp(word, status) {
+        if (status === 'wrong') return getTimestampFromMap(wrongWordDates, word);
+        if (status === 'starred') return getTimestampFromMap(starredWordDates, word);
+        if (status === 'mastered') return getTimestampFromMap(masteredWordDates, word);
+        if (status === 'all') {
+            return Math.max(
+                getTimestampFromMap(wrongWordDates, word),
+                getTimestampFromMap(masteredWordDates, word),
+                getTimestampFromMap(starredWordDates, word)
+            );
+        }
+        return 0;
+    }
+
+    function formatTimestampDate(timestamp) {
+        if (!timestamp) return '日期未記錄';
+        const date = new Date(timestamp);
+        if (Number.isNaN(date.getTime())) return '日期未記錄';
+        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    }
+
     function handleStarredSortChange() {
         const sort = document.getElementById('starredSortSelect')?.value || 'level';
-        try { localStorage.setItem('vocabStarredSort', sort); }
-        catch (error) { console.warn('無法保存標記單字排序設定。', error); }
+        try {
+            localStorage.setItem('vocabStatusSort', sort);
+            localStorage.setItem('vocabStarredSort', sort); // 舊版設定相容
+        } catch (error) { console.warn('無法保存狀態單字排序設定。', error); }
         filterSubLevel();
     }
 
     function initStarredSortPreference() {
         try {
-            const saved = localStorage.getItem('vocabStarredSort');
+            const saved = localStorage.getItem('vocabStatusSort') || localStorage.getItem('vocabStarredSort');
             if (saved === 'date' || saved === 'level') document.getElementById('starredSortSelect').value = saved;
-        } catch (error) { console.warn('無法讀取標記單字排序設定。', error); }
+        } catch (error) { console.warn('無法讀取狀態單字排序設定。', error); }
     }
 
     function updateStarredSortControls() {
         const controls = document.getElementById('starredSortControls');
-        if (controls) controls.style.display = (!isDailyWordsView && document.getElementById('statusFilterSelect').value === 'starred') ? 'flex' : 'none';
+        const status = document.getElementById('statusFilterSelect').value;
+        const supported = ['wrong', 'mastered', 'starred'].includes(status);
+        if (controls) controls.style.display = (!isDailyWordsView && supported) ? 'flex' : 'none';
+        const title = document.getElementById('statusSortTitle');
+        if (title) title.textContent = status === 'wrong' ? '錯誤單字排序' : status === 'mastered' ? '精熟單字排序' : '標記單字排序';
     }
 
-    function renderStarredResultsByDate(items) {
+    function createResultSection(title, items) {
+        const section = document.createElement('section');
+        section.className = 'level-result-section';
+        const heading = document.createElement('h3');
+        heading.className = 'level-result-title';
+        const titleText = document.createElement('span');
+        titleText.textContent = `${title}（${items.length} 個）`;
+        heading.appendChild(titleText);
+
+        if (selectionMode) {
+            const allSelected = items.every(item => selectedWordItems.has(normalizeWordKey(item.word)));
+            const selectButton = document.createElement('button');
+            selectButton.type = 'button';
+            selectButton.className = 'group-select-btn';
+            selectButton.textContent = allSelected ? '取消此列' : '全選此列';
+            selectButton.title = allSelected ? '取消選取這一列的單字' : '選取這一列的所有單字';
+            selectButton.addEventListener('click', event => {
+                event.stopPropagation();
+                selectWordsInGroup(items);
+            });
+            heading.appendChild(selectButton);
+        }
+
+        const resultGrid = document.createElement('div');
+        resultGrid.className = 'level-result-grid';
+        items.forEach(item => resultGrid.appendChild(createFlashcardElement(item)));
+        section.append(heading, resultGrid);
+        return section;
+    }
+
+    function renderItemsByLevel(entries) {
+        const grid = document.getElementById('flashcardGrid');
+        grid.classList.add('is-grouped');
+        grid.innerHTML = '';
+        const groups = new Map();
+        entries.forEach(entry => {
+            const level = entry.level || '未分類';
+            if (!groups.has(level)) groups.set(level, []);
+            groups.get(level).push(entry.item);
+        });
+        const orderedLevels = LEVELS.map(level => level.title).filter(title => groups.has(title));
+        if (groups.has('未分類')) orderedLevels.push('未分類');
+        orderedLevels.forEach(level => grid.appendChild(createResultSection(level, groups.get(level))));
+    }
+
+    function renderItemsByDate(entries, status) {
         const grid = document.getElementById('flashcardGrid');
         grid.classList.add('is-grouped');
         grid.innerHTML = '';
         const buckets = new Map();
-        items.forEach(item => {
-            const timestamp = getStarredTimestamp(item.word);
-            const dateKey = timestamp ? (() => {
-                const date = new Date(timestamp);
-                return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-            })() : '日期未記錄';
+        entries.forEach(entry => {
+            const timestamp = getStatusTimestamp(entry.item.word, status);
+            const dateKey = formatTimestampDate(timestamp);
             if (!buckets.has(dateKey)) buckets.set(dateKey, []);
-            buckets.get(dateKey).push(item);
+            buckets.get(dateKey).push(entry.item);
         });
         const dateKeys = Array.from(buckets.keys()).sort((a, b) => {
             if (a === '日期未記錄') return 1;
             if (b === '日期未記錄') return -1;
             return b.localeCompare(a);
         });
-        dateKeys.forEach(dateKey => {
-            const dateItems = buckets.get(dateKey);
-            const section = document.createElement('section');
-            section.className = 'level-result-section';
-            const heading = document.createElement('h3');
-            heading.className = 'level-result-title';
-            heading.textContent = `${dateKey}（${dateItems.length} 個）`;
-            const resultGrid = document.createElement('div');
-            resultGrid.className = 'level-result-grid';
-            dateItems.forEach(item => resultGrid.appendChild(createFlashcardElement(item)));
-            section.append(heading, resultGrid);
-            grid.appendChild(section);
-        });
+        dateKeys.forEach(dateKey => grid.appendChild(createResultSection(dateKey, buckets.get(dateKey))));
     }
 
     function renderCards(dataList) {
@@ -1725,6 +1876,7 @@
         const keyword = document.getElementById('searchInput').value.trim().toLocaleLowerCase();
         const crossLevel = isCrossLevelFilterActive();
         const subLevelSelect = document.getElementById('subLevelSelect');
+
         if (isDailyWordsView) {
             subLevelSelect.style.display = 'none';
             document.getElementById('currentLevelTitle').textContent = `每日單字（${currentDailyWords.length}）`;
@@ -1739,6 +1891,7 @@
             }
             return;
         }
+
         subLevelSelect.style.display = crossLevel ? 'none' : '';
         document.getElementById('currentLevelTitle').textContent = crossLevel ? '全級篩選結果' : LEVELS.find(level => level.fileName === currentFileName)?.title || 'Level 1';
         updateWrongFilterControls();
@@ -1760,26 +1913,10 @@
             if (token !== filterRenderToken) return;
 
             const wrongSet = statusFilter === 'wrong' ? getWrongWordsForScope() : null;
-            if (statusFilter === 'starred' && document.getElementById('starredSortSelect').value === 'date') {
-                const allStarred = [];
-                allData.forEach(levelData => {
-                    levelData.forEach(item => {
-                        if (getWordMapValue(starredWords, item.word) !== true) return;
-                        if (keyword && !getSearchableText(item).includes(keyword)) return;
-                        allStarred.push(item);
-                    });
-                });
-                if (allStarred.length) renderStarredResultsByDate(allStarred);
-                else {
-                    grid.classList.add('is-grouped');
-                    grid.textContent = '六個等級中沒有符合條件的標記單字。';
-                }
-                return;
-            }
-            let totalResults = 0;
-            grid.innerHTML = '';
-            LEVELS.forEach((level, index) => {
-                let filtered = [...allData[index]];
+            const entries = [];
+            allData.forEach((levelData, levelIndex) => {
+                const levelTitle = LEVELS[levelIndex].title;
+                let filtered = [...levelData];
                 if (statusFilter === 'studied') {
                     filtered = filtered.filter(item => getWordMapValue(studiedWords, item.word) === true);
                 } else if (statusFilter === 'unstudied') {
@@ -1792,25 +1929,28 @@
                     filtered = filtered.filter(item => getWordMapValue(starredWords, item.word) === true);
                 }
                 if (keyword) filtered = filtered.filter(item => getSearchableText(item).includes(keyword));
-                if (!filtered.length) return;
-
-                totalResults += filtered.length;
-                const section = document.createElement('section');
-                section.className = 'level-result-section';
-                const heading = document.createElement('h3');
-                heading.className = 'level-result-title';
-                heading.textContent = `${level.title}（${filtered.length} 個）`;
-                const resultGrid = document.createElement('div');
-                resultGrid.className = 'level-result-grid';
-                filtered.forEach(item => resultGrid.appendChild(createFlashcardElement(item)));
-                section.append(heading, resultGrid);
-                grid.appendChild(section);
+                filtered.forEach(item => entries.push({ item, level: levelTitle }));
             });
-            if (!totalResults) {
+
+            if (!entries.length) {
+                grid.classList.add('is-grouped');
                 grid.textContent = statusFilter === 'wrong' && document.getElementById('wrongScopeSelect').value !== 'all'
                     ? '此日期／測驗沒有可顯示的錯題。舊版測驗不含逐次錯題紀錄。'
                     : '六個等級中沒有符合條件的單字。';
+                return;
             }
+
+            const selectionDateSort = selectionMode && selectionSortMode === 'date';
+            const statusDateSort = !selectionMode && ['wrong', 'mastered', 'starred'].includes(statusFilter)
+                && document.getElementById('starredSortSelect').value === 'date';
+            if (selectionDateSort) {
+                renderItemsByDate(entries, 'all');
+            } else if (statusDateSort) {
+                renderItemsByDate(entries, statusFilter);
+            } else {
+                renderItemsByLevel(entries);
+            }
+            updateSelectionControls();
             return;
         }
 
@@ -1830,12 +1970,19 @@
         }
         if (keyword) baseData = baseData.filter(item => getSearchableText(item).includes(keyword));
         renderCards(baseData);
+        updateSelectionControls();
     }
 
     function searchWord() {
         const input = document.getElementById('searchInput');
         const clearButton = document.getElementById('clearSearchBtn');
-        clearButton.style.display = input.value.length ? 'block' : 'none';
+        const hasKeyword = input.value.trim().length > 0;
+        clearButton.style.display = hasKeyword ? 'block' : 'none';
+        if (hasKeyword && document.getElementById('statusFilterSelect').value !== 'all') {
+            document.getElementById('statusFilterSelect').value = 'all';
+            updateWrongFilterControls();
+            updateStarredSortControls();
+        }
         filterSubLevel();
     }
 
@@ -1843,6 +1990,9 @@
         const input = document.getElementById('searchInput');
         input.value = '';
         document.getElementById('clearSearchBtn').style.display = 'none';
+        document.getElementById('statusFilterSelect').value = 'all';
+        updateWrongFilterControls();
+        updateStarredSortControls();
         filterSubLevel();
     }
 
@@ -1976,9 +2126,14 @@
     function toggleWrongStatus() {
         if (!activeCardData) return;
         const word = activeCardData.word;
-        wrongRef.child(getWordKey(word)).remove().then(() => {
+        Promise.all([
+            removeWordStatusEntry(wrongRef, getWordKey(word), word),
+            removeWordStatusEntry(wrongWordDatesRef, getWordKey(word), word)
+        ]).then(() => {
             delete wrongWords[getWordKey(word)];
             delete wrongWords[word];
+            delete wrongWordDates[getWordKey(word)];
+            delete wrongWordDates[word];
             closeCardModal();
             filterSubLevel();
             alert(`已將「${word}」從長期錯誤清單移除；單次測驗歷史紀錄仍會保留。`);
@@ -2075,6 +2230,7 @@
     async function init() {
         initSidebarState();
         initStarredSortPreference();
+        initSelectionSortPreference();
         updateSelectionControls();
         try {
             await checkAndInitDatabase();
@@ -2120,6 +2276,11 @@
                 filterSubLevel();
             }, error => { console.error(error); setSyncStatus('錯題紀錄同步失敗', true); });
 
+            wrongWordDatesRef.on('value', snap => {
+                wrongWordDates = snap.val() || {};
+                if (document.getElementById('statusFilterSelect').value === 'wrong' || (selectionMode && selectionSortMode === 'date' && document.getElementById('batchStatusSelect').value === 'wrong')) filterSubLevel();
+            }, error => { console.error(error); setSyncStatus('錯誤日期同步失敗', true); });
+
             starredRef.on('value', snap => {
                 const wasReady = studiedWordsReady && starredWordsReady;
                 starredWords = snap.val() || {};
@@ -2139,6 +2300,11 @@
                 updateStats();
                 if (document.getElementById('statusFilterSelect').value === 'mastered') filterSubLevel();
             }, error => { console.error(error); setSyncStatus('精熟狀態同步失敗', true); });
+
+            masteredWordDatesRef.on('value', snap => {
+                masteredWordDates = snap.val() || {};
+                if (document.getElementById('statusFilterSelect').value === 'mastered' || (selectionMode && selectionSortMode === 'date' && document.getElementById('batchStatusSelect').value === 'mastered')) filterSubLevel();
+            }, error => { console.error(error); setSyncStatus('精熟日期同步失敗', true); });
 
             testSessionsRef.on('value', snap => {
                 testSessions = snap.val() || {};
@@ -2423,6 +2589,30 @@
         document.getElementById('dateRangeGroup').style.display = (source === 'date') ? 'block' : 'none';
     }
 
+    function prepareSelectedWordsTest() {
+        const selectedCount = selectedWordItems.size;
+        if (!selectedCount) {
+            alert('請先選取至少一個單字，再開始測驗。');
+            return;
+        }
+        if (selectedCount > 500) {
+            alert('目前測驗最多 500 題，請先減少選取數量至 500 個以內。');
+            return;
+        }
+
+        // 結束選取模式但保留已選清單，交給測驗設定頁使用。
+        selectionMode = false;
+        updateSelectionControls();
+        openTestView(document.getElementById('testNavItem'));
+        document.getElementById('testSource').value = 'selected';
+        toggleTestSource();
+        document.getElementById('testCount').value = 'custom';
+        document.getElementById('customTestCount').value = String(selectedCount);
+        toggleCustomTestCount();
+        document.getElementById('testCardArea').style.display = 'none';
+        document.getElementById('testCardArea').innerHTML = '';
+    }
+
     function toggleCustomTestCount() {
         const isCustom = document.getElementById('testCount').value === 'custom';
         document.getElementById('customTestCount').style.display = isCustom ? 'block' : 'none';
@@ -2443,7 +2633,13 @@
         }
 
         let pool = [];
-        if (source === 'level') {
+        if (source === 'selected') {
+            pool = Array.from(selectedWordItems.values()).map(item => ({ ...item }));
+            if (!pool.length) {
+                alert('沒有可測驗的已選單字。請返回單字庫重新選取。');
+                return;
+            }
+        } else if (source === 'level') {
             const subVal = document.getElementById('subLevelSelect').value;
             if (subVal === 'all') {
                 pool = [...currentLevelData];
@@ -2451,7 +2647,7 @@
                 const groupIdx = parseInt(subVal, 10);
                 pool = currentLevelData.slice(groupIdx * 100, (groupIdx + 1) * 100);
             }
-        } else {
+        } else if (source === 'date') {
             const startDate = document.getElementById('testStartDateInput').value.trim();
             const endDate = document.getElementById('testEndDateInput').value.trim();
             if (!isValidYYYYMMDD(startDate) || !isValidYYYYMMDD(endDate) || startDate > endDate) {
@@ -2480,8 +2676,20 @@
             alert('所選範圍無可用單字題庫！');
             return;
         }
+        currentTestSourceLabel = source === 'selected'
+            ? '選取單字'
+            : source === 'level'
+                ? (LEVELS.find(level => level.fileName === currentFileName)?.title || '目前等級')
+                : `${document.getElementById('testStartDateInput').value}–${document.getElementById('testEndDateInput').value}`;
         pool.sort(() => Math.random() - 0.5);
         currentTestQuestions = pool.slice(0, count);
+        if (source === 'selected') {
+            selectedWordItems.clear();
+            updateSelectionControls();
+            // 已經載入選取題目，將來源選單恢復成一般來源，避免下次測驗誤用空清單。
+            document.getElementById('testSource').value = 'level';
+            toggleTestSource();
+        }
         if (currentTestQuestions.length < count) {
             alert(`目前範圍只有 ${currentTestQuestions.length} 個可用單字，將以現有題數開始測驗。`);
         }
@@ -2489,7 +2697,8 @@
         currentTestAnswers = new Array(currentTestQuestions.length).fill(null);
         currentTestOptions = currentTestQuestions.map(q => {
             if (currentTestType !== 'choice') return [];
-            const distractors = [...new Set(currentLevelData
+            const allCachedItems = Array.from(levelDataCache.values()).flat();
+            const distractors = [...new Set((allCachedItems.length ? allCachedItems : currentLevelData)
                 .map(item => String(item?.definition || '').trim())
                 .filter(def => def && def !== q.definition))];
             distractors.sort(() => Math.random() - 0.5);
@@ -2646,12 +2855,14 @@
                 const curStats = Number(getWordMapValue(testStats, q.word)) || 0;
                 const nextStats = curStats + 1;
                 updates[`testStats/${wordKey}`] = nextStats;
-                if (curStats < 4 && nextStats >= 4) {
+                if (curStats < 4 && nextStats >= 4 && getWordMapValue(masteredOverrides, q.word) !== false) {
                     newlyMasteredCount++;
                     newlyMasteredWords.push(q.word);
+                    if (!getStatusTimestamp(q.word, 'mastered')) updates[`masteredWordDates/${wordKey}`] = Date.now();
                 }
             } else {
                 updates[`wrongWords/${wordKey}`] = true;
+                if (!getStatusTimestamp(q.word, 'wrong')) updates[`wrongWordDates/${wordKey}`] = Date.now();
                 sessionWrongWords[wordKey] = { word: q.word, definition: q.definition || '' };
                 if (!getWordMapValue(wrongWords, q.word)) {
                     newlyWrongCount++;
@@ -2669,9 +2880,9 @@
         const now = new Date();
         const sessionDate = getTodayYYYYMMDD();
         const sessionRef = testSessionsRef.push();
-        const sourceLabel = document.getElementById('testSource').value === 'level'
+        const sourceLabel = currentTestSourceLabel || (document.getElementById('testSource').value === 'level'
             ? (LEVELS.find(level => level.fileName === currentFileName)?.title || '目前等級')
-            : `${document.getElementById('testStartDateInput').value}–${document.getElementById('testEndDateInput').value}`;
+            : `${document.getElementById('testStartDateInput').value}–${document.getElementById('testEndDateInput').value}`);
         updates[`testSessions/${sessionRef.key}`] = {
             date: sessionDate, timestamp: now.getTime(), type,
             questionCount: currentTestQuestions.length,
@@ -2684,9 +2895,15 @@
                 const correct = type === 'choice' ? ans === q.definition : String(ans || '').trim().toLowerCase() === String(q.word || '').trim().toLowerCase();
                 if (correct) {
                     const key = getWordKey(q.word);
-                    testStats[key] = (Number(getWordMapValue(testStats, q.word)) || 0) + 1;
+                    const oldCount = Number(getWordMapValue(testStats, q.word)) || 0;
+                    testStats[key] = oldCount + 1;
+                    if (oldCount < 4 && oldCount + 1 >= 4 && getWordMapValue(masteredOverrides, q.word) !== false && !getStatusTimestamp(q.word, 'mastered')) {
+                        masteredWordDates[key] = Date.now();
+                    }
                 } else {
-                    wrongWords[getWordKey(q.word)] = true;
+                    const key = getWordKey(q.word);
+                    wrongWords[key] = true;
+                    if (!getStatusTimestamp(q.word, 'wrong')) wrongWordDates[key] = Date.now();
                 }
             });
             setSyncStatus('測驗紀錄已同步');
