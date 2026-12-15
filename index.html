@@ -642,19 +642,7 @@
             </div>
         </div>
 
-        <div id="wrongFilterControls" class="wrong-filter-controls">
-            <strong>錯誤範圍</strong>
-            <select id="wrongScopeSelect" onchange="handleWrongScopeChange()">
-                <option value="all">所有曾答錯的單字</option>
-                <option value="date">指定日期的測驗錯題</option>
-                <option value="session">指定某次測驗的錯題</option>
-            </select>
-            <input type="date" id="wrongDateInput" onchange="filterSubLevel()" style="display:none;">
-            <select id="wrongSessionSelect" onchange="filterSubLevel()" style="display:none; min-width:240px;">
-                <option value="">選擇某次測驗…</option>
-            </select>
-            <span id="wrongFilterNote" class="wrong-filter-note">不分日期，顯示所有曾答錯的單字。</span>
-        </div>
+       
 
         <div class="card">
             <div class="flashcard-scroll-container">
